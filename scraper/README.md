@@ -1,6 +1,6 @@
 # Career Web Scraper
 
-A modular Python scraper for collecting job postings from career sites. Supports Workday, Mercedes-Benz, Siemens Energy, Lufthansa, ALTEN, Bosch, BMW, N3, Honeywell, Boeing, Everllence, Siemens AG, and DHL.
+A modular Python scraper for collecting job postings from career sites. Supports Workday, Mercedes-Benz, Siemens Energy, Lufthansa, ALTEN, Bosch, BMW, N3, Honeywell, Boeing, Everllence, Siemens AG, DHL, and EDGE Group.
 
 ## Features
 
@@ -230,6 +230,7 @@ An unknown publication date is excluded when a date window is enabled.
 | KION Group | [Workday KIONGroup](https://kiongroup.wd3.myworkdayjobs.com/en-US/KIONGroup), using the existing adapter | Germany |
 | Etihad Airways | [SmartRecruiters posting API](https://api.smartrecruiters.com/v1/companies/EtihadAirways5/postings) and individual postings | Germany and UAE |
 | Emirates Group | [Public jobs API](https://www.emiratesgroupcareers.com/api/v1/jobs?showAll=true), including descriptions | Germany and UAE |
+| EDGE Group | [SuccessFactors search table](https://careers.edgegroup.ae/search/?sortColumn=referencedate&sortDirection=desc) and job-page metadata | UAE (and Germany, if any) |
 
 No Firecrawl dependency, credentials or copied browser tokens are needed at runtime.
 Title exclusions apply before extra detail requests wherever the listing provides a title.
@@ -245,6 +246,12 @@ New unrecognized locations are logged and skipped. Add a verified label through 
 MAN entry's optional `germany_locations` list, or update the adapter's mapping.
 German and English inventories are both scanned, and posting IDs are deduplicated.
 Liebherr uses the public listing ID rather than the different internal JSON-LD ID.
+
+EDGE Group's listing has title, employing entity and date but no location. Rows are
+filtered by date and title first; only those are opened to read the location
+(e.g. `Abu Dhabi, AE`, checked against `country_codes`) and description. The employing
+entity (HALCON, SAAB-EDGE, ...) is stored in `job_function`. Scanning stops at the first
+page with no row inside the date window, so a daily run usually needs one listing request.
 
 The offline portal regressions use captured response shapes with synthetic text:
 `python -m pytest tests/test_aviation_portals.py -q`.

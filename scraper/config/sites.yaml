@@ -116,6 +116,15 @@ other_sites:
     max_results: 100
     posted_within_days: 1
 
+  - company: "EDGE Group"
+    platform: "edge"
+    search_url: "https://careers.edgegroup.ae/search/"  # same inventory as /go/View-All-Jobs/4166222/
+    company_industry: "Aerospace & Defense"
+    country_codes: ["AE", "DE"]  # matched against the detail page location, e.g. "Abu Dhabi, AE"
+    search_term: ""
+    max_results: 100
+    posted_within_days: 1
+
   - company: "Mercedes-Benz"
     platform: "mercedes_successfactors"
     api_url: "https://jobs.api.mercedes-benz.com/search"
