@@ -50,7 +50,7 @@ def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, ou
     workday, other = config.get('workday_sites', []), config.get('other_sites', [])
     sites = [(s, 'workday') for s in workday] + [(s, s.get('platform')) for s in other]
     ls_path = ls_config_path or Path(__file__).resolve().parents[2] / 'config/jobspy.yaml'
-    ls_config = yaml.safe_load(Path(ls_path).read_text()) if include_ls else {}
+    ls_config = yaml.safe_load(Path(ls_path).read_text(encoding='utf-8')) if include_ls else {}
     stats, frames = [], []
 
     with ScrapeDisplay(progress, report) as display:

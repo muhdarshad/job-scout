@@ -76,7 +76,7 @@ def load_sites_config(config_path: str | None = None) -> dict:
     """Load site configurations from YAML file."""
     if config_path is None:
         config_path = os.path.join(CONFIG_DIR, "sites.yaml")
-    with open(config_path, "r") as f:
+    with open(config_path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 

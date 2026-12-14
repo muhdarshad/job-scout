@@ -25,22 +25,22 @@ def collect(include_ls, report=None):
     # Database source identity preserves records and user tracking across runs.
     with tempfile.TemporaryDirectory() as directory:
         csv = str(Path(directory) / 'jobs.csv')
-        config = yaml.safe_load((SCRAPER_ROOT / 'config/sites.yaml').read_text())
+        config = yaml.safe_load((SCRAPER_ROOT / 'config/sites.yaml').read_text(encoding='utf-8'))
         for group in ('workday_sites', 'other_sites'):
             config[group] = [site for site in config.get(group, []) if f"{group}:{site['company']}" in preferences['enabled_sites']]
             # Company portals share one posting window, result cap (None = no limit) and country list.
             for site in config[group]:
                 site.update(posted_within_days=preferences['posted_within_days'], max_results=preferences['result_cap'],
                             countries=preferences['countries'])
-        ls_config = yaml.safe_load((SCRAPER_ROOT / 'config/jobspy.yaml').read_text())
+        ls_config = yaml.safe_load((SCRAPER_ROOT / 'config/jobspy.yaml').read_text(encoding='utf-8'))
         search = preferences['job_board_search']
         ls_config.update(sites=preferences['job_boards'], search_terms=preferences['search_terms'], exclude_reposts=preferences['exclude_linkedin_reposts'],
                          hours_old=search['hours_old'], google_days=max(1, -(-search['hours_old'] // 24)),
                          location=search['location'], country_indeed=search['country_indeed'],
                          results_per_page=search['results_per_page'], pages_per_term=search['pages_per_term'])
         config_file, ls_file = Path(directory) / 'sites.yaml', Path(directory) / 'jobspy.yaml'
-        config_file.write_text(yaml.safe_dump(config))
-        ls_file.write_text(yaml.safe_dump(ls_config))
+        config_file.write_text(yaml.safe_dump(config), encoding='utf-8')
+        ls_file.write_text(yaml.safe_dump(ls_config), encoding='utf-8')
         frame = run_pipeline(workers=int(os.getenv('SCRAPE_WORKERS', '4')),
             include_ls=include_ls and bool(preferences['job_boards']) and bool(preferences['search_terms']), output_path=csv, progress=False, excluded_keywords=keywords,
             config_path=config_file, ls_config_path=ls_file, report=report, skill_keywords=preferences['skills'], rules=rules)

@@ -20,7 +20,7 @@ from src.webscraper.platforms.audi import AudiPlatform
 from src.webscraper.platforms.man import MANPlatform
 
 
-DATA = json.loads((Path(__file__).parent / 'fixtures/aviation_portals.json').read_text())
+DATA = json.loads((Path(__file__).parent / 'fixtures/aviation_portals.json').read_text(encoding='utf-8'))
 TODAY = date.today().isoformat()
 
 
