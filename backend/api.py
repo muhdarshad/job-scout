@@ -8,8 +8,10 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, update
 from .tracking import assign, undo
 from scraper.job_rules import default_rules
-from .preferences import Preferences, catalog
-from .db import Job, Run, Setting, Session, init, load_rules, serialize
+from scraper.job_scoring import default_scoring, max_total, methodology_lines
+from scraper.job_countries import COUNTRIES
+from .preferences import Preferences, catalog, defaults as preference_defaults, load_preferences
+from .db import Job, Run, Setting, Session, init, load_rules, load_scoring, rescore, serialize
 
 @asynccontextmanager
 async def lifespan(app):
@@ -42,9 +44,10 @@ def health():
 def state():
     with Session() as s:
         runs = s.scalars(select(Run).order_by(Run.id.desc()).limit(20)).all()
-        keywords, rules = s.get(Setting, 'title_exclusions').data, load_rules(s)
+        keywords, rules, scoring = s.get(Setting, 'title_exclusions').data, load_rules(s), load_scoring(s)
         return {'jobs': [serialize(j, keywords, rules) for j in s.scalars(select(Job))],
-                'title_exclusions': keywords, 'preferences':s.get(Setting, 'preferences').data, 'sites':catalog(), 'builtin_filters':rules, 'builtin_filter_defaults':default_rules(), 'can_undo':bool(s.get(Setting, 'last_assignment').data),
+                'title_exclusions': keywords, 'preferences':load_preferences(s.get(Setting, 'preferences').data), 'sites':catalog(), 'countries':list(COUNTRIES), 'preference_defaults':preference_defaults(),
+                'ranking':scoring, 'ranking_defaults':default_scoring(), 'score_max':max_total(scoring), 'methodology':methodology_lines(scoring), 'builtin_filters':rules, 'builtin_filter_defaults':default_rules(), 'can_undo':bool(s.get(Setting, 'last_assignment').data),
                 'statuses': s.get(Setting, 'statuses').data, 'schedule': s.get(Setting, 'schedule').data,
                 'requested': s.get(Setting, 'run_requested').data, 'demo': os.getenv('DEMO_MODE') == '1',
                 'runs': [{'id': r.id, 'started': r.started, 'finished': r.finished, 'status': r.status, 'details': r.details} for r in runs]}
@@ -86,14 +89,22 @@ def undo_assignment():
 @app.put('/api/preferences')
 def preferences(body: Preferences):
     with Session.begin() as s:
-        s.get(Setting, 'preferences').data = body.model_dump(exclude={'builtin_filters'})
-        if body.builtin_filters is not None:
-            overrides = body.builtin_filters.overrides()
-            row = s.get(Setting, 'builtin_filters')
-            if row is None:
-                s.add(Setting(key='builtin_filters', data=overrides))
-            else:
-                row.data = overrides
+        previous = (load_preferences(s.get(Setting, 'preferences').data)['skills'], load_scoring(s))
+        data = body.model_dump(exclude={'builtin_filters', 'ranking'})
+        if data['job_board_search'] is None:
+            data.pop('job_board_search')
+        s.get(Setting, 'preferences').data = data
+        for key, model in (('builtin_filters', body.builtin_filters), ('ranking', body.ranking)):
+            if model is not None:
+                row = s.get(Setting, key)
+                if row is None:
+                    s.add(Setting(key=key, data=model.overrides()))
+                else:
+                    row.data = model.overrides()
+        s.flush()
+        # Demo jobs carry illustrative scores without the text needed to recompute them.
+        if os.getenv('DEMO_MODE') != '1' and (body.skills, load_scoring(s)) != previous:
+            rescore(s, body.skills, load_scoring(s))
     return body
 
 class ExclusionsEdit(BaseModel):

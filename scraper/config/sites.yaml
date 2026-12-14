@@ -102,7 +102,7 @@ other_sites:
     tenant: "EtihadAirways5"
     api_url: "https://api.smartrecruiters.com/v1/companies/EtihadAirways5/postings"
     company_industry: "Aviation"
-    country_codes: ["DE", "AE"]
+    countries: ["Germany", "United Arab Emirates"]
     search_term: ""
     max_results: 100
     posted_within_days: 1

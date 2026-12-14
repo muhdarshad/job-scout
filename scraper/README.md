@@ -123,6 +123,8 @@ The following sources run automatically through `main.py`, including description
 
 All seven are configured for Germany with `max_results: 100` and the existing rolling `posted_within_days: 1` window. Set that value to `7` for the last seven days, or `null` to include all publication dates. Missing or invalid dates are excluded when a date window is active. A result cap applies after filtering, so a source may legitimately return zero jobs.
 
+When the scraper runs from the app, the Settings page sets `posted_within_days`, `max_results` and `countries` for every portal, and LinkedIn/Indeed's `hours_old`, location and pagination. The YAML values remain the defaults and apply to `main.py` runs. A portal is searched once per country in `countries` (default Germany; names are listed in `job_countries.py`). Portals listed in `GERMANY_ONLY_PLATFORMS` are scoped by a fixed ID, URL or city list, and are skipped when Germany is not selected.
+
 The new adapters and BMW reuse the pipeline's title exclusions before detail requests. BMW, Honeywell, Boeing, and DHL defer descriptions to enrichment. N3, Everllence, and Siemens AG fetch eligible details during collection because publication dates or country metadata are unavailable in their listings. Consequently, `--no-enrich` skips the later enrichment pass but does not eliminate those metadata requests. N3's feed update timestamp is not treated as an original publication date.
 
 The adapters use the existing Python dependencies; no browser installation or Firecrawl account is required. Career-site API and HTML contracts can change. Fetch failures are reported, and the pipeline continues with the remaining sources.

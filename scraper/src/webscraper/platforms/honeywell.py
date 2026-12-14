@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 from ..config import REQUEST_DELAY
 from ..utils import strip_html
-from .career import CareerPlatform, candidate, career_session, german, parse_date, parse_timestamp, recent
+from .career import CareerPlatform, candidate, career_session, country_name, in_country, parse_date, parse_timestamp, recent
 
 
 HONEYWELL_API = "https://ibqbjb.fa.ocs.oraclecloud.com/hcmRestApi/resources/latest"
@@ -17,7 +17,7 @@ class HoneywellPlatform(CareerPlatform):
         size = site_config.get("page_size", 100)
         with career_session() as session:
             while True:
-                finder = f"findReqs;siteNumber=CX_1,location=Germany,limit={size},offset={offset},sortBy=POSTING_DATES_DESC"
+                finder = f"findReqs;siteNumber=CX_1,location={country_name(site_config)},limit={size},offset={offset},sortBy=POSTING_DATES_DESC"
                 response = session.get(f"{HONEYWELL_API}/recruitingCEJobRequisitions", params={
                     "onlyData": "true", "finder": finder,
                     "expand": "requisitionList.workLocation,requisitionList.otherWorkLocations,requisitionList.secondaryLocations",
@@ -35,7 +35,7 @@ class HoneywellPlatform(CareerPlatform):
                     seen.add(job_id)
                     fresh += 1
                     countries = [raw.get("PrimaryLocationCountry")] + [x.get("CountryCode") for x in raw.get("secondaryLocations", [])]
-                    if not any(german(c) for c in countries) or not candidate(raw.get("Title"), site_config) or not recent(raw.get("PostedDate"), site_config):
+                    if not any(in_country(c, site_config) for c in countries) or not candidate(raw.get("Title"), site_config) or not recent(raw.get("PostedDate"), site_config):
                         continue
                     results.append(self.normalize_job(self._job(raw, site_config), site_config))
                     if max_results is not None and len(results) >= max_results:
@@ -49,8 +49,8 @@ class HoneywellPlatform(CareerPlatform):
 
     @staticmethod
     def _job(raw, config):
-        locations = [x.get("Name") for x in raw.get("secondaryLocations", []) if german(x.get("CountryCode"))]
-        if german(raw.get("PrimaryLocationCountry")):
+        locations = [x.get("Name") for x in raw.get("secondaryLocations", []) if in_country(x.get("CountryCode"), config)]
+        if in_country(raw.get("PrimaryLocationCountry"), config):
             locations.insert(0, raw.get("PrimaryLocation"))
         return {
             "id": raw["Id"], "title": raw.get("Title"),

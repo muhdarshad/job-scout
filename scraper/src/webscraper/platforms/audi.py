@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
 
-from .career import CareerPlatform, candidate, career_session, german, recent
+from .career import CareerPlatform, candidate, career_session, in_country, recent
 from ..utils import strip_html
 
 
@@ -23,12 +23,12 @@ class AudiPlatform(CareerPlatform):
         return datetime.fromtimestamp(int(match[1]) / 1000, timezone.utc).date().isoformat() if match else None
 
     @staticmethod
-    def _german_location(location_id, locations):
+    def _in_country(location_id, locations, config=None):
         seen = set()
         while location_id in locations and location_id not in seen:
             seen.add(location_id)
             location = locations[location_id]
-            if german(location.get('Text')):
+            if in_country(location.get('Text'), config):
                 return True
             location_id = location.get('ParentLocationID')
         return False
@@ -44,7 +44,7 @@ class AudiPlatform(CareerPlatform):
                     if job_id in seen:
                         continue
                     seen.add(job_id)
-                    if not self._german_location(raw.get('Location', {}).get('LocationID'), locations) or not candidate(title, site_config):
+                    if not self._in_country(raw.get('Location', {}).get('LocationID'), locations, site_config) or not candidate(title, site_config):
                         continue
                     posted = self._publication(raw.get('ZPublicationDate'))
                     if not recent(posted, site_config):

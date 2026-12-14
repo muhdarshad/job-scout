@@ -14,6 +14,7 @@ import pytest
 
 from src.webscraper.config import COLUMNS, OTHER_SITES, WORKDAY_SITES
 from src.webscraper.enrichment.description import enrich_descriptions
+from src.webscraper.pipeline import fetch_countries
 from src.webscraper.platforms import get_platform
 from src.webscraper.platforms.audi import AudiPlatform
 from src.webscraper.platforms.man import MANPlatform
@@ -49,7 +50,7 @@ def test_all_nine_sources_and_country_scopes():
     assert len([s for s in WORKDAY_SITES if s['company'] == 'KION Group']) == 1
     for name in names:
         assert len([s for s in OTHER_SITES if s['platform'] == name]) == 1
-    assert config('smartrecruiters')['country_codes'] == ['DE', 'AE']
+    assert config('smartrecruiters')['countries'] == ['Germany', 'United Arab Emirates']
     assert config('emirates')['countries'] == ['Germany', 'United Arab Emirates']
 
 
@@ -62,7 +63,7 @@ def test_audi_country_comes_from_hierarchy_not_language_or_city_substring(monkey
     jobs = get_platform('audi').fetch_jobs(config('audi', 1), 1)
     assert [j['id'] for j in jobs] == [raw['JobID']]
     assert jobs[0]['date_posted'] == TODAY and jobs[0]['posted_at'] is None
-    assert not AudiPlatform._german_location(99, {99: {'ParentLocationID': 99}})
+    assert not AudiPlatform._in_country(99, {99: {'ParentLocationID': 99}})
 
 
 def test_audi_missing_publication_date_is_not_replaced_by_posting_age(monkeypatch):
@@ -145,7 +146,7 @@ def test_etihad_country_filter_pagination_and_release_timestamp(monkeypatch):
     foreign = {**raw, 'id': 'FOREIGN', 'location': {'country': 'us'}}
     session = client(monkeypatch, 'smartrecruiters', [response({'content': [foreign], 'totalFound': 2}),
         response({'content': [raw], 'totalFound': 2})])
-    jobs = get_platform('smartrecruiters').fetch_jobs(config('smartrecruiters', 1), 1)
+    jobs = get_platform('smartrecruiters').fetch_jobs({**config('smartrecruiters', 1), 'country': 'United Arab Emirates'}, 1)
     assert jobs[0]['posted_at'].startswith(TODAY + 'T11:52:58.184')
     assert session.get.call_args.kwargs['params']['offset'] == 1
 
@@ -162,9 +163,9 @@ def test_emirates_uses_full_inventory_and_publication_not_closing_date(monkeypat
     foreign = {**raw, 'reqid': 'FOREIGN', 'country': 'United Kingdom'}
     uae = {**raw, 'reqid': 'UAE', 'country': 'United Arab Emirates'}
     de = {**raw, 'reqid': 'DE', 'country': 'Germany'}
-    session = client(monkeypatch, 'emirates', [response({'status': 'success', 'data': [foreign, uae, de]})])
-    jobs = get_platform('emirates').fetch_jobs(config('emirates'))
-    assert [j['id'] for j in jobs] == ['UAE', 'DE']
+    session = client(monkeypatch, 'emirates', [response({'status': 'success', 'data': [foreign, uae, de]}) for _ in range(2)])
+    jobs = fetch_countries(get_platform('emirates'), 'emirates', config('emirates'), None)
+    assert [j['id'] for j in jobs] == ['DE', 'UAE']  # one search per configured country, Germany first
     assert all(j['date_posted'] == '2025-05-28' and j['posted_at'] is None for j in jobs)
     assert session.get.call_args.kwargs['params']['showAll'] == 'true'
 

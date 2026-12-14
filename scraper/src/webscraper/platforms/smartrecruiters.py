@@ -2,7 +2,7 @@
 
 import time
 
-from .career import CareerPlatform, candidate, career_session, parse_timestamp, recent
+from .career import CareerPlatform, candidate, career_session, in_country, parse_timestamp, recent
 from ..config import REQUEST_DELAY
 from ..utils import strip_html
 
@@ -23,7 +23,7 @@ class SmartRecruitersPlatform(CareerPlatform):
                         continue
                     seen.add(job_id)
                     fresh += 1
-                    if raw.get('location', {}).get('country', '').upper() not in site_config['country_codes']:
+                    if not in_country(raw.get('location', {}).get('country'), site_config):
                         continue
                     if not candidate(raw.get('name'), site_config) or not recent(raw.get('releasedDate'), site_config):
                         continue

@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from .career import CareerPlatform, candidate, career_session, german, recent
+from .career import CareerPlatform, candidate, career_session, country_name, in_country, recent
 from ..config import REQUEST_DELAY
 
 
@@ -22,11 +22,13 @@ class LiebherrPlatform(CareerPlatform):
                 raise ValueError('Liebherr job bootstrap missing')
             bootstrap = json.loads(node.string)['props']['pageProps']['hydrationData']['jlpData']
             facets = {f['facetId']: f['values'] for g in bootstrap['facetGroups'] for f in g['facets']}
-            countries = [str(v['id']) for v in facets['country'] if german(v['text'])]
+            countries = [str(v['id']) for v in facets['country'] if in_country(v['text'], site_config)]
             facilities = [str(v['id']) for v in facets['facility'] if 'liebherr-aerospace' in v['text'].casefold()
                           or 'liebherr aerospace' in v['text'].casefold()]
-            if not countries or not facilities:
+            if not facilities or (not countries and country_name(site_config) == 'Germany'):
                 raise ValueError('Liebherr Germany/aerospace facets missing')
+            if not countries:
+                return results
             while True:
                 response = session.get(site_config['api_url'].rstrip('/') + f'/{page}/100', params={
                     'detailPageId': bootstrap['detailPageId'], 'filter': ';'.join(countries + facilities),
@@ -47,7 +49,7 @@ class LiebherrPlatform(CareerPlatform):
                     url = urljoin(site_config['search_url'], raw['jobDetailPageUrl'])
                     detail = self.fetch_job_detail(url, site_config, session)
                     time.sleep(REQUEST_DELAY)
-                    if not any(german(c) for c in detail.get('_countries', [])) or not recent(detail.get('date_posted'), site_config):
+                    if not any(in_country(c, site_config) for c in detail.get('_countries', [])) or not recent(detail.get('date_posted'), site_config):
                         continue
                     # JSON-LD's identifier differs from the portal's public job ID.
                     detail.update(id=job_id, job_url=url, job_function=raw.get('workArea', {}).get('label'))

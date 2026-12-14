@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from html import unescape
 
-from .career import CareerPlatform, candidate, career_session, recent
+from .career import CareerPlatform, candidate, career_session, in_country, recent
 from ..utils import strip_html
 
 
@@ -32,7 +32,7 @@ class EmiratesPlatform(CareerPlatform):
             if data.get('status') != 'success' or not isinstance(data.get('data'), list):
                 raise ValueError('Emirates returned an invalid job inventory')
             for raw in data['data']:
-                if raw.get('country') not in site_config['countries'] or not candidate(unescape(raw.get('title') or ''), site_config):
+                if not in_country(raw.get('country'), site_config) or not candidate(unescape(raw.get('title') or ''), site_config):
                     continue
                 job = self._normalize(raw, site_config)
                 if job['id'] in seen or not recent(job['date_posted'], site_config):

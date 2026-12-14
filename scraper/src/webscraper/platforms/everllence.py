@@ -7,7 +7,7 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 from ..config import REQUEST_DELAY
-from .career import CareerPlatform, candidate, career_session, recent, text
+from .career import CareerPlatform, candidate, career_session, country_code, recent, text
 
 
 class EverllencePlatform(CareerPlatform):
@@ -34,7 +34,7 @@ class EverllencePlatform(CareerPlatform):
                     fresh += 1
                     title = link.get_text(" ", strip=True)
                     location = text(tile, '[id$="-desktop-section-multilocation-value"]') or text(tile, '[id$="-tablet-section-location-value"]')
-                    if not re.search(r"(?:^|,)\s*DE(?:\s*,|$)", location or "") or not candidate(title, site_config):
+                    if not re.search(r"(?:^|,)\s*" + country_code(site_config) + r"(?:\s*,|$)", location or "") or not candidate(title, site_config):
                         continue
                     try:
                         detail = self.fetch_job_detail(url, site_config, session)

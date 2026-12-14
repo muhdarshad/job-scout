@@ -1,6 +1,7 @@
 import hashlib, os
 from .presentation import description_blocks
 from scraper.job_rules import DEFAULT_EXCLUDED_KEYWORDS, excluded_keyword, likely_interested, resolve_rules
+from scraper.job_scoring import resolve_scoring
 from datetime import datetime, timezone
 from sqlalchemy import JSON, Column, Integer, String, Text, create_engine, select
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -38,7 +39,7 @@ class Run(Base):
 
 DEFAULTS = {'statuses': ['New', 'Shortlisted', 'Applied', 'Interview', 'Not interested', 'Not fit'],
             'schedule': {'enabled': True, 'interval_minutes': 30, 'include_ls': False},
-            'run_requested': False, 'title_exclusions': DEFAULT_EXCLUDED_KEYWORDS, 'builtin_filters': {}}
+            'run_requested': False, 'title_exclusions': DEFAULT_EXCLUDED_KEYWORDS, 'builtin_filters': {}, 'ranking': {}}
 
 def init():
     from .tracking import ArchiveClock, ARCHIVED
@@ -88,6 +89,29 @@ def load_rules(s):
     """Built-in scraper rules: defaults overlaid with the user's saved customisations."""
     row = s.get(Setting, 'builtin_filters')
     return resolve_rules(row.data if row else {})
+
+def load_scoring(s):
+    """Ranking weights: defaults overlaid with the user's saved sections."""
+    row = s.get(Setting, 'ranking')
+    return resolve_scoring(row.data if row else {})
+
+SCORE_COLUMNS = ('matched_skills', 'skill_score', 'language_score', 'industry_score', 'location_score', 'contract_score', 'total_score', 'score_max')
+
+def rescore(s, skills, scoring):
+    """Recompute every stored job's score from its saved text, so weight changes show without a new scrape."""
+    import sys
+    from pathlib import Path
+    import pandas as pd
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scraper'))
+    from job_ranker_v2 import score_frame
+    jobs = s.scalars(select(Job)).all()
+    if not jobs:
+        return 0
+    scored = score_frame(pd.DataFrame([job.data for job in jobs]), skills, scoring)
+    for job, row in zip(jobs, scored.to_dict('records')):
+        values = {name: sorted(row[name]) if name == 'matched_skills' else float(row[name]) for name in SCORE_COLUMNS}
+        job.data = {**job.data, **values}
+    return len(jobs)
 
 def serialize(job, keywords=(), rules=None):
     excluded = excluded_keyword(job.data.get('title', ''), keywords)

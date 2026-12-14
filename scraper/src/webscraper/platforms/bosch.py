@@ -11,7 +11,7 @@ import requests
 
 from ..config import HEADERS, REQUEST_DELAY
 from ..utils import strip_html
-from .career import parse_timestamp
+from .career import country_code, country_name, parse_timestamp
 
 
 class BoschPlatform:
@@ -20,7 +20,7 @@ class BoschPlatform:
     def fetch_jobs(self, site_config: dict[str, Any], max_results: int | None = None) -> list[dict[str, Any]]:
         headers = self._headers(site_config)
         cutoff = date.today() - timedelta(days=site_config["posted_within_days"]) if site_config.get("posted_within_days") else None
-        country = site_config.get("country_code", "de")
+        country = country_code(site_config).lower() if site_config.get("country") else site_config.get("country_code", "de")
         page_size = site_config.get("page_size", 50)
         results, page = [], 1
 
@@ -64,7 +64,7 @@ class BoschPlatform:
             "job_url": f"{site_config['detail_base_url'].rstrip('/')}/{slug}",
             "title": raw_job.get("name"),
             "company": site_config["company"],
-            "location": ", ".join(filter(None, (location.get("workLocation") or location.get("city"), "Germany"))),
+            "location": ", ".join(filter(None, (location.get("workLocation") or location.get("city"), country_name(site_config)))),
             "date_posted": (released or "")[:10] or None,
             "posted_at": parse_timestamp(released),
             "job_type": self._label(raw_job.get("working_hours")) or self._label(raw_job.get("type_of_contract")),
@@ -97,7 +97,7 @@ class BoschPlatform:
         return {
             "id": detail.get("refNumber"),
             "title": detail.get("name"),
-            "location": location.get("fullLocation") or ", ".join(filter(None, (location.get("workLocation") or location.get("city"), "Germany"))),
+            "location": location.get("fullLocation") or ", ".join(filter(None, (location.get("workLocation") or location.get("city"), country_name(site_config)))),
             "date_posted": (released or "")[:10] or None,
             "posted_at": parse_timestamp(released),
             "job_type": self._label(detail.get("typeOfEmployment")),

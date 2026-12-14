@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from job_countries import country_code, country_name, in_country
 from ..config import COLUMNS, HEADERS
 from ..utils import strip_html
 from ..utils.filtering import title_allowed
@@ -59,9 +60,7 @@ def recent(value, config):
 
 
 def german(value):
-    if isinstance(value, dict):
-        value = value.get("name") or value.get("@id")
-    return str(value or "").strip().casefold() in {"de", "deu", "germany", "deutschland"}
+    return in_country(value)
 
 
 def candidate(title, config):
