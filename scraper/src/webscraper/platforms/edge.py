@@ -1,7 +1,9 @@
 """EDGE Group's public SuccessFactors (RMK) table, sorted by publication date.
 
 The listing shows title, employing entity and date but no location, so eligible
-rows (title allowed, recent) are opened for location and description.
+rows (title allowed, recent) are opened for location and description. The pipeline
+calls fetch_jobs once per searched country; job pages are cached on the adapter
+instance so each is opened only once per run.
 """
 
 import re
@@ -11,7 +13,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from .career import CareerPlatform, candidate, career_session, recent, text
+from .career import CareerPlatform, candidate, career_session, in_country, recent, text
 from ..config import REQUEST_DELAY
 
 
@@ -24,14 +26,21 @@ def listing_date(value):
     return None
 
 
-def in_countries(location, codes):
-    if not codes:
-        return True
-    pattern = r"(?:^|,)\s*(?:%s)\s*(?:,|;|$)" % "|".join(map(re.escape, codes))
-    return bool(re.search(pattern, location or ""))
+def located_in(location, site_config):
+    """Whether any part of a location such as "Abu Dhabi, AE" names the searched country."""
+    return any(in_country(part, site_config) for part in re.split(r"[,;]", location or ""))
 
 
 class EdgePlatform(CareerPlatform):
+    def __init__(self):
+        super().__init__()
+        self._details = {}
+
+    def _detail(self, url, site_config, session):
+        if url not in self._details:
+            self._details[url] = self.fetch_job_detail(url, site_config, session)
+        return dict(self._details[url])
+
     def fetch_jobs(self, site_config, max_results=None):
         results, seen, offset = [], set(), 0
         with career_session() as session:
@@ -63,11 +72,11 @@ class EdgePlatform(CareerPlatform):
                     if not candidate(title, site_config):
                         continue
                     try:
-                        detail = self.fetch_job_detail(url, site_config, session)
+                        detail = self._detail(url, site_config, session)
                     except Exception as exc:
                         print(f"    ! EDGE detail failed for {url}: {exc}")
                         continue
-                    if not in_countries(detail.get("location"), site_config.get("country_codes")):
+                    if not located_in(detail.get("location"), site_config):
                         continue
                     entity = text(row, ".colFacility .jobFacility") or text(row, ".jobFacility") or None
                     detail.update(id=url.rstrip("/").split("/")[-1], job_url=url, title=detail.get("title") or title,

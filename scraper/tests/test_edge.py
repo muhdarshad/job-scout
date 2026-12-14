@@ -12,7 +12,8 @@ import pytest
 from src.webscraper.config import COLUMNS, OTHER_SITES
 from src.webscraper.enrichment.description import enrich_descriptions
 from src.webscraper.platforms import get_platform
-from src.webscraper.platforms.edge import listing_date
+from src.webscraper.pipeline import fetch_countries
+from src.webscraper.platforms.edge import EdgePlatform, listing_date, located_in
 
 
 TODAY = date.today()
@@ -74,13 +75,20 @@ def client(monkeypatch, pages):
 def test_edge_is_configured_and_registered():
     cfg = config()
     assert get_platform("edge") and cfg["company"] == "EDGE Group"
-    assert cfg["search_url"] == f"{BASE}/search/" and cfg["country_codes"] == ["AE", "DE"]
+    assert cfg["search_url"] == f"{BASE}/search/" and cfg["countries"] == ["Germany", "United Arab Emirates"]
 
 
 def test_listing_date_formats():
     assert listing_date("11 Dec 2026") == "2026-12-11"
     assert listing_date("Dec 11, 2026") == "2026-12-11"
     assert listing_date("") is None
+
+
+def test_located_in_matches_any_location_part():
+    uae = {"country": "United Arab Emirates"}
+    assert located_in("Abu Dhabi, AE", uae) and located_in("Berlin, DE; Dubai, AE", uae)
+    assert not located_in("Abu Dhabi, AE", {"country": "Germany"})
+    assert not located_in("", uae) and not located_in(None, uae)
 
 
 def test_edge_collects_recent_allowed_jobs_with_entity_and_location(monkeypatch):
@@ -91,7 +99,7 @@ def test_edge_collects_recent_allowed_jobs_with_entity_and_location(monkeypatch)
         response(detail("Systems Engineer")),
         response(page()),
     ])
-    jobs = get_platform("edge").fetch_jobs(config(posted_within_days=1))
+    jobs = EdgePlatform().fetch_jobs(config(posted_within_days=1, country="United Arab Emirates"))
     assert len(jobs) == 1
     job = jobs[0]
     assert set(job) == set(COLUMNS)
@@ -113,7 +121,7 @@ def test_edge_pages_until_no_recent_rows_and_filters_country(monkeypatch):
         response(detail("Field Engineer", "Abu Dhabi, AE")),
         response(page(row("203", "Quality Engineer", posted=old))),
     ])
-    jobs = get_platform("edge").fetch_jobs(config(posted_within_days=1))
+    jobs = EdgePlatform().fetch_jobs(config(posted_within_days=1, country="United Arab Emirates"))
     assert [j["id"] for j in jobs] == ["202"]
     starts = [c.kwargs["params"]["startrow"] for c in session.get.call_args_list if "params" in c.kwargs]
     assert starts == [0, 1, 2]
@@ -121,13 +129,28 @@ def test_edge_pages_until_no_recent_rows_and_filters_country(monkeypatch):
 
 def test_edge_respects_max_results(monkeypatch):
     client(monkeypatch, [response(page(row("301", "Engineer A"), row("302", "Engineer B"))), response(detail("Engineer A"))])
-    assert len(get_platform("edge").fetch_jobs(config(), max_results=1)) == 1
+    assert len(EdgePlatform().fetch_jobs(config(country="United Arab Emirates"), max_results=1)) == 1
 
 
 def test_edge_missing_table_is_reported_as_failure(monkeypatch):
     client(monkeypatch, [response("<html>Service unavailable</html>")])
     with pytest.raises(ValueError):
-        get_platform("edge").fetch_jobs(config())
+        EdgePlatform().fetch_jobs(config())
+
+
+def test_edge_searches_each_country_and_opens_each_job_once(monkeypatch):
+    session = client(monkeypatch, [
+        response(page(row("401", "Systems Engineer"), row("402", "Test Engineer"))),
+        response(detail("Systems Engineer", "Abu Dhabi, AE")),
+        response(detail("Test Engineer", "Munich, DE")),
+        response(page()),
+        # Second country: the listing is read again, the job pages come from the cache.
+        response(page(row("401", "Systems Engineer"), row("402", "Test Engineer"))),
+        response(page()),
+    ])
+    jobs = fetch_countries(EdgePlatform(), "edge", config(posted_within_days=1), None)
+    assert [(j["id"], j["location"]) for j in jobs] == [("402", "Munich, DE"), ("401", "Abu Dhabi, AE")]
+    assert session.get.call_count == 6
 
 
 def test_edge_description_enrichment_dispatch(monkeypatch):
