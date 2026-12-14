@@ -14,10 +14,10 @@ from openpyxl.formatting.rule import ColorScaleRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from job_requirements import extract_requirements
+from job_scoring import contract_points, default_scoring, language_points, location_points, max_total, methodology_lines, seniority_multiplier, tier_points
 
 
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent / "job_results"
-MIN_SKILL_DENOMINATOR = 3
 
 
 def word_pattern(term: str) -> re.Pattern:
@@ -106,63 +106,6 @@ def find_skills(text: str) -> set[str]:
     return {skill for skill, patterns in SKILL_PATTERNS.items() if any(pattern.search(text) for pattern in patterns)}
 
 
-def seniority_multiplier(row: pd.Series) -> float:
-    text = f"{row.get('job_level', '')} {row.get('title', '')}".lower()
-    if any(term in text for term in ["senior", "lead", "principal", "head of", "director", "5+", "expert"]):
-        return 0.2
-    if "mid-senior" in text or re.search(r"\b3\s*[-–]\s*5\b", text):
-        return 0.6
-    if "associate" in text or re.search(r"\b2\s*[-–]\s*4\b", text):
-        return 0.9
-    return 1.0
-
-
-def language_score(text: str) -> int:
-    text = text.lower()
-    if re.search(r"fluent german|native german|fließend deutsch|deutsch.{0,3}muttersprache|verhandlungssicher.{0,25}deutsch", text):
-        return 0
-    if re.search(r"basic german|grundkenntnisse.{0,10}deutsch|deutsch.{0,10}(a1|a2|b1|b2)|conversational german|german.{0,15}(nice to have|of advantage|a plus)", text):
-        return 10
-    if re.search(r"fluent english|business.?fluent english|english.{0,15}(fluent|proficient|required)", text) and "german" not in text:
-        return 10
-    return 10 if "german" not in text and "deutsch" not in text else 7
-
-
-def industry_score(row: pd.Series) -> int:
-    text = f"{row.get('company_industry', '')} {row['full_text'][:2000]}".lower()
-    scores = {
-        "aerospace": 10, "aviation": 10, "defense and space": 10, "aerospace & defense": 10,
-        "automotive": 9, "motor vehicle": 9, "research": 8, "biotechnology research": 8,
-        "mechanical": 7, "machinery manufacturing": 7, "industrial machinery": 7,
-        "engineering services": 7, "energy": 6, "renewable energy": 6, "utilities": 6, "oil and gas": 6,
-    }
-    return max((score for term, score in scores.items() if term in text), default=4)
-
-
-def location_score(location) -> int:
-    text = "" if pd.isna(location) else str(location).lower()
-    if not text:
-        return 4
-    bavaria = ["bavaria", "bayern", "münchen", "munich", "erlangen", "nürnberg", "nuremberg", "augsburg", "ingolstadt", "ottobrunn", "manching", "regensburg", "würzburg"]
-    west_south = ["nrw", "north rhine", "hesse", "hessen", "baden-württemberg", "baden-wurttemberg", "köln", "cologne", "düsseldorf", "dusseldorf", "frankfurt", "stuttgart", "wiesbaden", "darmstadt", "mannheim", "karlsruhe", "essen", "dortmund", "bonn"]
-    major = ["berlin", "hamburg", "bremen", "dresden", "leipzig", "hannover"]
-    if any(term in text for term in bavaria):
-        return 10
-    if any(term in text for term in west_south):
-        return 8
-    if any(term in text for term in major):
-        return 6
-    return 4 if "germany" in text or re.search(r",\s*de$", text) else 0
-
-
-def contract_score(row: pd.Series) -> int:
-    text = row["full_text"].lower()
-    job_type = str(row.get("job_type", "")).lower()
-    if ("befristet" in text and "unbefristet" not in text) or re.search(r"\blimited contract\b|\bfixed[- ]term\b|\btemporary contract\b", text):
-        return 5
-    return 0 if "part time" in job_type and "full time" not in job_type else 10
-
-
 def previous_job_keys(output_dir: Path) -> set[tuple[str, str]]:
     files = glob.glob(str(output_dir / "[0-9][0-9]_*_rankedjobs_germany.xlsx"))
     if not files:
@@ -175,7 +118,28 @@ def previous_job_keys(output_dir: Path) -> set[tuple[str, str]]:
     return {(str(row.Title).strip().lower(), str(row.Company).strip().lower()) for row in previous.itertuples()}
 
 
-def rank_dataframe(input_csv: str | os.PathLike, output_dir: str | os.PathLike = DEFAULT_OUTPUT_DIR, skill_keywords=None, rules=None) -> pd.DataFrame:
+def score_frame(df: pd.DataFrame, skill_keywords=None, scoring=None) -> pd.DataFrame:
+    """Add matched skills, every score component and the total; rows are neither filtered nor reordered."""
+    if df.empty:
+        return df
+    df = df.copy()
+    df["full_text"] = df.apply(combined_text, axis=1)
+    patterns = SKILL_PATTERNS if skill_keywords is None else {skill:SKILL_PATTERNS.get(skill, [word_pattern(skill)]) for skill in skill_keywords}
+    df["matched_skills"] = df["full_text"].apply(lambda text: {skill for skill, rules in patterns.items() if any(rule.search(text) for rule in rules)})
+    scoring = scoring or default_scoring()
+    skills, industry = scoring["skills"], scoring["industry"]
+    seniority = df.apply(lambda row: seniority_multiplier(f"{row.get('job_level', '')} {row.get('title', '')}", scoring), axis=1)
+    df["skill_score"] = df["matched_skills"].map(lambda matched: min(len(matched) / max(skills["skills_for_full_points"], 1), 1) * skills["max_points"]) * seniority
+    df["language_score"] = df["full_text"].map(lambda text: language_points(text, scoring))
+    df["industry_score"] = df.apply(lambda row: tier_points(f"{row.get('company_industry', '')} {row['full_text'][:2000]}", industry), axis=1).fillna(industry["other"]).astype(float)
+    df["location_score"] = _series(df, "location").map(lambda location: location_points(location, scoring))
+    df["contract_score"] = df.apply(lambda row: contract_points(row["full_text"], row.get("job_type", ""), scoring), axis=1)
+    df["total_score"] = df[["skill_score", "language_score", "industry_score", "location_score", "contract_score"]].sum(axis=1)
+    df["score_max"] = max_total(scoring)
+    return df
+
+
+def rank_dataframe(input_csv: str | os.PathLike, output_dir: str | os.PathLike = DEFAULT_OUTPUT_DIR, skill_keywords=None, rules=None, scoring=None) -> pd.DataFrame:
     df = load_and_filter(input_csv, rules)
     previous = previous_job_keys(Path(output_dir))
     if previous:
@@ -189,15 +153,7 @@ def rank_dataframe(input_csv: str | os.PathLike, output_dir: str | os.PathLike =
     requirements = pd.DataFrame(_series(df, "description").map(extract_requirements).tolist(), index=df.index)
     for column in requirements:
         df[column] = requirements[column]
-    df["full_text"] = df.apply(combined_text, axis=1)
-    patterns = SKILL_PATTERNS if skill_keywords is None else {skill:SKILL_PATTERNS.get(skill, [word_pattern(skill)]) for skill in skill_keywords}
-    df["matched_skills"] = df["full_text"].apply(lambda text: {skill for skill, rules in patterns.items() if any(rule.search(text) for rule in rules)})
-    df["skill_score"] = df.apply(lambda row: min(len(row["matched_skills"]) / MIN_SKILL_DENOMINATOR, 1) * 40 * seniority_multiplier(row), axis=1)
-    df["language_score"] = df["full_text"].apply(language_score)
-    df["industry_score"] = df.apply(industry_score, axis=1)
-    df["location_score"] = _series(df, "location").apply(location_score)
-    df["contract_score"] = df.apply(contract_score, axis=1)
-    df["total_score"] = df[["skill_score", "language_score", "industry_score", "location_score", "contract_score"]].sum(axis=1)
+    df = score_frame(df, skill_keywords, scoring)
     df["_freshness"] = _freshness_series(df)
     df = df.sort_values(["total_score", "_freshness"], ascending=[False, False], kind="stable", na_position="last").reset_index(drop=True)
     df.drop(columns="_freshness", inplace=True)
@@ -214,15 +170,18 @@ def next_output_path(output_dir: str | os.PathLike) -> Path:
     return output_dir / f"{max(numbers, default=0) + 1:02d}_{today}_rankedjobs_germany.xlsx"
 
 
-def export_excel(df: pd.DataFrame, output_path: str | os.PathLike) -> None:
+def export_excel(df: pd.DataFrame, output_path: str | os.PathLike, scoring=None) -> None:
+    scoring = scoring or default_scoring()
+    language, contract = scoring["language"], scoring["contract"]
+    tier_max = lambda name: max([tier["points"] for tier in scoring[name]["tiers"]] + [value for key, value in scoring[name].items() if key != "tiers"])
     output = pd.DataFrame({
         "Rank": range(1, len(df) + 1), "Title": _series(df, "title"), "Company": _series(df, "company"),
         "Location": _series(df, "location"), "Date Posted": _series(df, "date_posted"), "Posted At": _series(df, "posted_at"),
         "Job Type": _series(df, "job_type"), "Job Level": _series(df, "job_level"),
         "Industry": _series(df, "company_industry"), "Matched Skills": df["matched_skills"].apply(lambda skills: ", ".join(sorted(skills))),
-        "Skill Fit (0-40)": df["skill_score"].round(1), "Language (0-10)": df["language_score"],
-        "Industry Match (0-10)": df["industry_score"], "Location (0-10)": df["location_score"],
-        "Contract (0-10)": df["contract_score"], "Total Score (0-80)": df["total_score"].round(1),
+        f"Skill Fit (0-{scoring['skills']['max_points']:g})": df["skill_score"].round(1), f"Language (0-{max(language.values()):g})": df["language_score"],
+        f"Industry Match (0-{tier_max('industry'):g})": df["industry_score"], f"Location (0-{tier_max('location'):g})": df["location_score"],
+        f"Contract (0-{max(contract.values()):g})": df["contract_score"], f"Total Score (0-{max_total(scoring):g})": df["total_score"].round(1),
         "Job URL": _series(df, "job_url"),
         "Link": [f'=HYPERLINK(Q{row},"Link")' if url.strip() else ""
                  for row, url in enumerate(_series(df, "job_url"), start=2)],
@@ -274,11 +233,7 @@ def export_excel(df: pd.DataFrame, output_path: str | os.PathLike) -> None:
         "Approved interested keywords mark retained matching titles as likely interested in status; other statuses are blank.",
         "Keywords ignore case and use word boundaries; phrases allow spaces/hyphens. Qualitäts matches word suffixes.",
         "The Link column uses HYPERLINK to reference each row's Job URL in column Q.",
-        "Skills & Role Fit (0-40): up to 40 points for three or more matching profile skills, adjusted by seniority.",
-        "Language (0-10): English/no German requirement = 10; ambiguous German requirement = 7; fluent German required = 0.",
-        "Industry (0-10): aerospace = 10; automotive = 9; research = 8; mechanical = 7; energy = 6; other = 4.",
-        "Location (0-10): Bavaria = 10; NRW/Hesse/Baden-Württemberg = 8; selected major cities = 6; other Germany = 4; outside Germany = 0.",
-        "Contract (0-10): full-time/unlimited = 10; fixed-term = 5; part-time = 0.",
+        *methodology_lines(scoring),
         "Jobs with equal Total Score are ordered by freshness: exact Posted At when available, otherwise Date Posted. Blank timestamps are not treated as older than their date.",
         "Serial counts each source separately (LS_01 / CS_01); Rank orders all retained jobs together. Website records the collecting source.",
         "The ten highest-ranked jobs are highlighted. Score columns use red-to-green colour scales.",

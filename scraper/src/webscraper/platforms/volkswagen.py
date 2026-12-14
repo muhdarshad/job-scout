@@ -7,7 +7,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from .career import CareerPlatform, candidate, career_session, recent, text
+from .career import CareerPlatform, candidate, career_session, country_code, recent, text
 from ..config import REQUEST_DELAY
 
 
@@ -17,7 +17,7 @@ class VolkswagenPlatform(CareerPlatform):
         with career_session() as session:
             while True:
                 response = session.get(site_config['search_url'], params={
-                    'locale': 'en_US', 'q': site_config.get('search_term', ''), 'optionsFacetsDD_country': 'DE',
+                    'locale': 'en_US', 'q': site_config.get('search_term', ''), 'optionsFacetsDD_country': country_code(site_config),
                     'startrow': offset, 'sortColumn': 'referencedate', 'sortDirection': 'desc', 'd': 0,
                 }, timeout=30)
                 response.raise_for_status()
@@ -41,7 +41,7 @@ class VolkswagenPlatform(CareerPlatform):
                         posted = datetime.strptime(posted, '%b %d, %Y').date().isoformat()
                     except (ValueError, TypeError):
                         posted = None
-                    if not re.search(r'(?:^|,)\s*DE(?:\s*,|$)', location or '') or not candidate(title, site_config) or not recent(posted, site_config):
+                    if not re.search(r'(?:^|,)\s*' + country_code(site_config) + r'(?:\s*,|$)', location or '') or not candidate(title, site_config) or not recent(posted, site_config):
                         continue
                     results.append(self.normalize_job({
                         'id': url.rstrip('/').split('/')[-1], 'job_url': url, 'title': title,

@@ -6,7 +6,8 @@ from .preferences import ROOT as SCRAPER_ROOT
 from datetime import datetime, timezone
 from pathlib import Path
 from sqlalchemy import select, text
-from .db import Run, Setting, Session, engine, ingest, init, load_rules, now
+from .db import Run, Setting, Session, engine, ingest, init, load_rules, load_scoring, now
+from .preferences import load_preferences
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scraper'))
@@ -18,17 +19,25 @@ def collect(include_ls, report=None):
     from job_ranker_v2 import rank_dataframe
     with Session() as s:
         keywords = s.get(Setting, 'title_exclusions').data
-        preferences = s.get(Setting, 'preferences').data
-        rules = load_rules(s)
+        preferences = load_preferences(s.get(Setting, 'preferences').data)
+        rules, scoring = load_rules(s), load_scoring(s)
     # Empty per-run history directory disables workbook-based duplicate removal.
     # Database source identity preserves records and user tracking across runs.
     with tempfile.TemporaryDirectory() as directory:
         csv = str(Path(directory) / 'jobs.csv')
         config = yaml.safe_load((SCRAPER_ROOT / 'config/sites.yaml').read_text())
         for group in ('workday_sites', 'other_sites'):
-            config[group] = [site for i, site in enumerate(config.get(group, [])) if f"{group}:{site['company']}" in preferences['enabled_sites']]
+            config[group] = [site for site in config.get(group, []) if f"{group}:{site['company']}" in preferences['enabled_sites']]
+            # Company portals share one posting window, result cap (None = no limit) and country list.
+            for site in config[group]:
+                site.update(posted_within_days=preferences['posted_within_days'], max_results=preferences['result_cap'],
+                            countries=preferences['countries'])
         ls_config = yaml.safe_load((SCRAPER_ROOT / 'config/jobspy.yaml').read_text())
-        ls_config.update(sites=preferences['job_boards'], search_terms=preferences['search_terms'], exclude_reposts=preferences['exclude_linkedin_reposts'])
+        search = preferences['job_board_search']
+        ls_config.update(sites=preferences['job_boards'], search_terms=preferences['search_terms'], exclude_reposts=preferences['exclude_linkedin_reposts'],
+                         hours_old=search['hours_old'], google_days=max(1, -(-search['hours_old'] // 24)),
+                         location=search['location'], country_indeed=search['country_indeed'],
+                         results_per_page=search['results_per_page'], pages_per_term=search['pages_per_term'])
         config_file, ls_file = Path(directory) / 'sites.yaml', Path(directory) / 'jobspy.yaml'
         config_file.write_text(yaml.safe_dump(config))
         ls_file.write_text(yaml.safe_dump(ls_config))
@@ -37,7 +46,7 @@ def collect(include_ls, report=None):
             config_path=config_file, ls_config_path=ls_file, report=report, skill_keywords=preferences['skills'], rules=rules)
         if report:
             report('Ranking', 'Scoring jobs', None, None)
-        ranked = rank_dataframe(csv, directory, skill_keywords=preferences['skills'], rules=rules)
+        ranked = rank_dataframe(csv, directory, skill_keywords=preferences['skills'], rules=rules, scoring=scoring)
         if not ranked.empty:
             ranked['matched_skills'] = ranked['matched_skills'].map(sorted)
         rows = json.loads(ranked.to_json(orient='records'))
@@ -66,7 +75,7 @@ def run_once(collector=collect):
             last_write[0] = time.monotonic()
     try:
         rows, sites = collector(schedule['include_ls'], report=report) if collector is collect else collector(schedule['include_ls'])
-        failures = [site for site in sites if site.get('status') != 'Complete']
+        failures = [site for site in sites if site.get('status') not in ('Complete', 'Skipped')]
         with Session.begin() as s:
             added = ingest(s, rows)
             run = s.get(Run, run_id)

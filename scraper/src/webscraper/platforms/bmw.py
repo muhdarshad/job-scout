@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 
 from ..config import HEADERS, REQUEST_DELAY
 from ..utils import strip_html
-from .career import candidate
+from .career import candidate, country_code, country_name
 
 
 BMW_BASE_URL = "https://www.bmwgroup.jobs"
@@ -35,8 +35,8 @@ class BMWPlatform:
 
         while True:
             params = {"rowIndex": row_index, "blockCount": page_size}
-            if site_config.get("country_filter") == "Germany":
-                params["filterSearch"] = "location_DE"
+            if site_config.get("country_filter") or site_config.get("country"):
+                params["filterSearch"] = "location_" + country_code(site_config)
             response = session.get(site_config["api_url"], params=params, timeout=20)
             response.raise_for_status()
             soup = BeautifulSoup(response.text, "html.parser")
@@ -54,8 +54,8 @@ class BMWPlatform:
                     continue
                 if not raw.get("job_url") or not candidate(raw.get("title"), site_config):
                     continue
-                if site_config.get("country_filter") == "Germany":
-                    raw["location"] = ", ".join(filter(None, (raw.get("location"), "Germany")))
+                if site_config.get("country_filter") or site_config.get("country"):
+                    raw["location"] = ", ".join(filter(None, (raw.get("location"), country_name(site_config))))
                 results.append(self.normalize_job(raw, site_config))
                 if max_results and len(results) >= max_results:
                     return results[:max_results]

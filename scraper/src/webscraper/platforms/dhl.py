@@ -5,7 +5,7 @@ import time
 from urllib.parse import quote
 
 from ..config import REQUEST_DELAY
-from .career import CareerPlatform, candidate, career_session, german, parse_date, recent
+from .career import CareerPlatform, candidate, career_session, country_name, in_country, parse_date, recent
 
 
 class DHLPlatform(CareerPlatform):
@@ -18,7 +18,7 @@ class DHLPlatform(CareerPlatform):
                     "lang": "en_global", "deviceType": "desktop", "country": "global", "pageName": "search-results",
                     "ddoKey": "eagerLoadRefineSearch", "sortBy": "Most recent", "sort": {"order": "desc", "field": "postedDate"},
                     "from": offset, "size": size, "jobs": True, "counts": True, "global": True, "siteType": "external",
-                    "pageId": "page17-ds", "all_fields": ["country"], "selected_fields": {"country": ["Germany"]},
+                    "pageId": "page17-ds", "all_fields": ["country"], "selected_fields": {"country": [country_name(site_config)]},
                     "keywords": site_config.get("search_term", ""), "subsearch": "", "s": "1",
                 }
                 response = session.post(site_config["api_url"], json=body, timeout=25)
@@ -36,7 +36,7 @@ class DHLPlatform(CareerPlatform):
                         continue
                     seen.add(job_id)
                     fresh += 1
-                    if not german(raw.get("country")) or not candidate(raw.get("title"), site_config) or not recent(raw.get("postedDate"), site_config):
+                    if not in_country(raw.get("country"), site_config) or not candidate(raw.get("title"), site_config) or not recent(raw.get("postedDate"), site_config):
                         continue
                     slug = quote(re.sub(r"\W+", "-", raw["title"]).strip("-"))
                     job = {"id": raw.get("jobId") or job_id, "title": raw["title"],

@@ -7,6 +7,7 @@ import requests
 from datetime import date, timedelta
 from typing import Any
 
+from job_countries import country_name
 from ..config import HEADERS, PAGE_SIZE, REQUEST_DELAY
 
 
@@ -22,6 +23,10 @@ class WorkdayPlatform:
         search_term = site_config.get("search_term", "")
         location_country = site_config.get("location_country")
         location_country_label = site_config.get("location_country_label")
+        if site_config.get("country") and country_name(site_config) != "Germany":
+            location_country, location_country_label = None, country_name(site_config)
+        elif location_country_label:
+            location_country_label = country_name(site_config)
         posted_within_days = site_config.get("posted_within_days")
 
         base_url = f"https://{tenant}.{cluster}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs"

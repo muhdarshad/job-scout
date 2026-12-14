@@ -106,7 +106,7 @@ Keep backups outside the repository (`*.dump` is already git-ignored).
 
 - **Discover**: review new jobs. Filter by company, source (`CS` = company site, `LS` = LinkedIn/Indeed job board), German requirement and required experience. Search titles, companies, locations and notes.
 - **Applications board**: move jobs between Shortlisted, Applied and Interview by dragging them or from the details dialog. You can add and rename stages, and **Undo last assignment** reverses the last status change.
-- **Job details**: shows the original description, the requirements extracted from it, matched skills and a personalized 0–80 ranking. The ranking is a relevance score, not a probability.
+- **Job details**: shows the original description, the requirements extracted from it, matched skills and a personalized ranking (0–80 with the default weights) with its five parts: skills, language, industry, location and contract. The ranking is a relevance score, not a probability.
 - **Bulk actions**: select jobs to assign a status, open their links, or **Export selected** to Excel. The export includes notes, statuses and full descriptions.
 - **Archive**: *Not interested* and *Not fit* jobs are collapsed into an archive. They are deleted automatically after 24 hours, and you can turn that off in Settings.
 - **Result alerts**: you can opt into a sound or desktop notification when a scrape finds new jobs. Alerts only work while the tab is open.
@@ -117,15 +117,17 @@ Keep backups outside the repository (`*.dump` is already git-ignored).
 Most options are in the app's **Settings** screen:
 
 - turn individual company sources and LinkedIn/Indeed on or off, and edit search terms
+- set company career portals (CS) and LinkedIn/Indeed (LS) separately. CS has a **posting window** in days, one **result cap** per portal, and the **countries to search**. Seven portals are tied to Germany and are skipped without it. LS has its own posting window in hours, plus search location, Indeed country and pagination
 - set the skills used for extraction and ranking
+- edit the **Ranking methodology**: points for skills (and seniority multipliers), language, industry tiers, location tiers (North Rhine-Westphalia scores highest by default) and contract type. Defaults live in `scraper/job_scoring.py`; saving re-scores stored jobs
 - set the scrape schedule and interval
 - customize the application statuses
 - set **Title exclusions**: plain keywords that hide unwanted jobs, which you can reveal again with *Show keyword-excluded jobs*
 - edit the **Built-in scraper filters**: the regular expressions for excluded titles, seniority levels, requirements and "likely interested" keywords. Each list can be reset to its defaults, which live in `scraper/job_rules.py`
 
-Settings take effect on the next scrape. Jobs that are already stored are not removed retroactively.
+Settings take effect on the next scrape. Jobs that are already stored are not removed retroactively; ranking and skill changes re-score them immediately.
 
-The scrape country, posting window and result caps are in `scraper/config/sites.yaml` and `scraper/config/jobspy.yaml`, and the worker reads them on every run. The default posting window is one day. If the app has been offline for a long time, widen these windows for one catch-up run.
+Settings saved in the app are kept in the Postgres volume (`postgres_data`). Rebuilding or restarting the containers keeps them; only `docker compose down -v` or deleting the volume removes them. The defaults for a fresh install come from `scraper/config/sites.yaml` and `scraper/config/jobspy.yaml`: one day for career portals and eight hours for LinkedIn/Indeed. If the app has been offline for a long time, widen these windows for one catch-up run.
 
 ## Development
 

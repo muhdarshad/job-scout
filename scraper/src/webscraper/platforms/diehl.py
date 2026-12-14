@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from .career import CareerPlatform, candidate, career_session, recent, text
+from .career import CareerPlatform, candidate, career_session, country_code, recent, text
 from ..config import REQUEST_DELAY
 
 
@@ -16,7 +16,7 @@ class DiehlPlatform(CareerPlatform):
         with career_session() as session:
             while True:
                 response = session.get(site_config['api_url'], params={
-                    'd': '4', 'co[]': 'DE', 'sort': 'date_desc', 'p': page, 'q': site_config.get('search_term', ''),
+                    'd': '4', 'co[]': country_code(site_config), 'sort': 'date_desc', 'p': page, 'q': site_config.get('search_term', ''),
                 }, timeout=30)
                 response.raise_for_status()
                 soup = BeautifulSoup(response.text, 'html.parser')

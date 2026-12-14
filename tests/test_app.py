@@ -350,3 +350,84 @@ def test_collector_passes_saved_builtin_rules(client, monkeypatch):
     collect(False)
     assert seen['pipeline']['excluded_requirements'] == [] and seen['ranker']['excluded_requirements'] == []
     assert seen['ranker']['excluded_seniority'] == default_rules()['excluded_seniority']
+
+def test_ranking_is_transparent_customisable_and_rescores_stored_jobs(client):
+    with db.Session.begin() as s:
+        db.ingest(s, [sample(id='cologne', location='Cologne', description='Python SQL Excel'),
+                      sample(id='berlin', location='Berlin', description='Python SQL Excel')])
+    state = client.get('/api/state').json()
+    assert state['ranking'] == state['ranking_defaults'] and state['score_max'] == 80
+    assert any('NRW = 10' in line for line in state['methodology'])
+    ranking = state['ranking']
+    ranking['location']['tiers'][0]['points'] = 30
+    assert client.put('/api/preferences', json={**state['preferences'], 'ranking': ranking}).status_code == 200
+    with db.Session() as s:
+        assert set(s.get(db.Setting, 'ranking').data) == {'location'}  # only the changed section is stored
+    state = client.get('/api/state').json()
+    jobs = {job['id']: job for job in state['jobs']}
+    assert jobs['cologne']['location_score'] == 30 and jobs['berlin']['location_score'] == 6
+    assert jobs['cologne']['total_score'] > jobs['berlin']['total_score']
+    assert jobs['cologne']['score_max'] == state['score_max'] == 100
+    assert jobs['cologne']['matched_skills'] == ['Excel', 'Python', 'SQL']
+    assert any('NRW = 30' in line for line in state['methodology'])
+    bad = {**ranking, 'location': {**ranking['location'], 'tiers': [{'label': 'NRW', 'terms': ['cologne'], 'points': 500}]}}
+    assert client.put('/api/preferences', json={**state['preferences'], 'ranking': bad}).status_code == 422
+    bad = {**ranking, 'seniority': [{'label': 'Broken', 'patterns': ['(unclosed'], 'multiplier': 0.5}]}
+    assert client.put('/api/preferences', json={**state['preferences'], 'ranking': bad}).status_code == 422
+
+def test_career_portal_and_job_board_settings_validate(client):
+    state = client.get('/api/state').json()
+    prefs = state['preferences']
+    assert (prefs['posted_within_days'], prefs['result_cap'], prefs['countries']) == (1, 100, ['Germany'])
+    assert prefs['job_board_search'] == {'hours_old':8, 'location':'Germany', 'country_indeed':'Germany', 'results_per_page':20, 'pages_per_term':2}
+    assert 'Austria' in state['countries'] and state['preference_defaults']['result_cap'] == 100
+    assert {site['name'] for site in state['sites'] if site['germany_only']} >= {'MAN Truck & Bus', 'Boeing', 'Siemens AG'}
+    board = prefs['job_board_search']
+    for change in ({'posted_within_days':0}, {'posted_within_days':31}, {'result_cap':0}, {'result_cap':1001},
+                   {'countries':[]}, {'countries':['Atlantis']}, {'job_board_search':{**board, 'hours_old':0}},
+                   {'job_board_search':{**board, 'hours_old':721}}, {'job_board_search':{**board, 'country_indeed':'Atlantis'}},
+                   {'job_board_search':{**board, 'pages_per_term':11}}):
+        assert client.put('/api/preferences', json={**prefs, **change}).status_code == 422, change
+    assert client.put('/api/preferences', json={**prefs, 'result_cap':None}).status_code == 200
+    assert client.get('/api/state').json()['preferences']['result_cap'] is None
+
+def test_collector_applies_separate_portal_and_job_board_settings(client, monkeypatch):
+    import pandas as pd, yaml
+    from pathlib import Path
+    from backend.worker import collect
+    from src.webscraper import pipeline
+    import job_ranker_v2
+    state = client.get('/api/state').json()
+    first, second = state['sites'][0]['id'], state['sites'][1]['id']
+    ranking = state['ranking']
+    ranking['contract']['fixed_term'] = 0
+    prefs = {**state['preferences'], 'enabled_sites':[first, second], 'posted_within_days':2, 'result_cap':25, 'countries':['Germany', 'Austria'],
+             'job_board_search':{'hours_old':8, 'location':'Munich', 'country_indeed':'Austria', 'results_per_page':10, 'pages_per_term':3}, 'ranking':ranking}
+    assert client.put('/api/preferences', json=prefs).status_code == 200
+    captured = {}
+    def run(**kwargs):
+        captured['sites'] = yaml.safe_load(Path(kwargs['config_path']).read_text())
+        captured['ls'] = yaml.safe_load(Path(kwargs['ls_config_path']).read_text())
+        return pd.DataFrame()
+    monkeypatch.setattr(pipeline, 'run_pipeline', run)
+    monkeypatch.setattr(job_ranker_v2, 'rank_dataframe', lambda *args, **kwargs: captured.update(scoring=kwargs['scoring']) or pd.DataFrame())
+    collect(True)
+    sites = [site for group in ('workday_sites', 'other_sites') for site in captured['sites'].get(group, [])]
+    assert len(sites) == 2
+    assert all((site['posted_within_days'], site['max_results'], site['countries']) == (2, 25, ['Germany', 'Austria']) for site in sites)
+    assert (captured['ls']['hours_old'], captured['ls']['google_days']) == (8, 1)
+    assert (captured['ls']['location'], captured['ls']['country_indeed'], captured['ls']['results_per_page'], captured['ls']['pages_per_term']) == ('Munich', 'Austria', 10, 3)
+    assert captured['scoring']['contract']['fixed_term'] == 0
+
+def test_preferences_saved_before_upgrade_keep_their_values(client):
+    def load(saved):
+        with db.Session.begin() as s:
+            s.get(db.Setting, 'preferences').data = saved
+        return client.get('/api/state').json()['preferences']
+    base = client.get('/api/state').json()['preferences']
+    legacy = {key: value for key, value in base.items() if key not in ('result_cap', 'countries', 'job_board_search')}
+    prefs = load({**legacy, 'posted_within_days':3, 'result_caps':{'a':40, 'b':60}, 'job_board_search':{'location':'Cologne', 'country_indeed':'Germany', 'results_per_page':15, 'pages_per_term':1}})
+    assert (prefs['posted_within_days'], prefs['result_cap'], prefs['countries']) == (3, 60, ['Germany'])
+    assert prefs['job_board_search'] == {'hours_old':8, 'location':'Cologne', 'country_indeed':'Germany', 'results_per_page':15, 'pages_per_term':1}
+    assert 'result_caps' not in prefs
+    assert load({**legacy, 'result_caps':{'a':40, 'b':None}})['result_cap'] is None

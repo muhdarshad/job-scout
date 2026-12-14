@@ -5,7 +5,7 @@ import time
 from xml.etree import ElementTree
 
 from ..config import REQUEST_DELAY
-from .career import CareerPlatform, candidate, career_session, german, recent
+from .career import CareerPlatform, candidate, career_session, in_country, recent
 
 
 class N3Platform(CareerPlatform):
@@ -29,7 +29,7 @@ class N3Platform(CareerPlatform):
                     print(f"    ! N3 detail failed for {url}: {exc}")
                     continue
                 # Atom 'updated' is not the original posting date.
-                if not any(german(c) for c in detail.get("_countries", [])) or not recent(detail.get("date_posted"), site_config):
+                if not any(in_country(c, site_config) for c in detail.get("_countries", [])) or not recent(detail.get("date_posted"), site_config):
                     continue
                 category = entry.find("a:category", ns)
                 detail.update(id=re.search(r"-j(\d+)\.html", url).group(1), job_url=url,

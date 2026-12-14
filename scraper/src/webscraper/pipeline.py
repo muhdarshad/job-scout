@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from datetime import datetime, timezone
 from job_rules import excluded_keyword
+from job_countries import GERMANY_ONLY_PLATFORMS, targets
 
 import pandas as pd
 import yaml
@@ -23,6 +24,20 @@ def filter_titles_before_enrichment(df, excluded_keywords=()):
         keep = ~df['title'].fillna('').astype(str).str.contains(filtering.active_pattern(), na=False)
     keep &= ~df['title'].fillna('').map(lambda title: bool(excluded_keyword(title, excluded_keywords)))
     return df.loc[keep].reset_index(drop=True)
+
+
+def fetch_countries(platform, platform_name, site, limit):
+    """One adapter call per searched country; the result cap covers all countries together."""
+    rows, seen = [], set()
+    for country in targets(platform_name, site.get('countries')):
+        for row in platform.fetch_jobs({**site, 'country': country}, max_results=None if limit is None else limit - len(rows)):
+            key = row.get('job_url') or row.get('id')
+            if key not in seen:
+                seen.add(key)
+                rows.append(row)
+        if limit is not None and len(rows) >= limit:
+            break
+    return rows
 
 
 def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, output_path=None,
@@ -50,7 +65,12 @@ def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, ou
                 # Independent adapter state for every portal worker.
                 platform = type(registered)()
                 limit = max_results_per_site if max_results_per_site is not None else site.get('max_results')
-                rows = platform.fetch_jobs(site, max_results=limit)
+                if not targets(platform_name, site.get('countries')):
+                    stat['status'] = 'Skipped'
+                    stat['errors'].append(f"Searches Germany only ({GERMANY_ONLY_PLATFORMS[platform_name]}); Germany is not among the selected countries.")
+                    display.update(task, 'Skipped: Germany only', 1, 1)
+                    return pd.DataFrame(columns=COLUMNS + ['source', 'source_site']), [stat]
+                rows = fetch_countries(platform, platform_name, site, limit)
                 df = pd.DataFrame(rows, columns=COLUMNS)
                 stat['found'] = len(df)
                 df['scraped_at'] = datetime.now(timezone.utc).isoformat()

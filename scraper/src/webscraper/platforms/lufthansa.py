@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 
 from ..config import HEADERS, REQUEST_DELAY
 from ..utils import first_item, strip_html
+from .career import country_name, in_country
 
 
 FIELDS = [
@@ -73,7 +74,8 @@ class LufthansaPlatform:
             for item in postings:
                 scanned += 1
                 job = self.normalize_job(item, site_config)
-                if site_config.get("country_filter") and site_config["country_filter"].lower() not in (job["location"] or "").lower():
+                if (site_config.get("country_filter") or site_config.get("country")) and not any(
+                        in_country(part, site_config) for part in (job["location"] or "").split(",")):
                     continue
                 if cutoff and job.get("date_posted"):
                     try:
@@ -90,7 +92,7 @@ class LufthansaPlatform:
                 break
             time.sleep(REQUEST_DELAY)
 
-        logging.getLogger(__name__).info(f"  [{site_config['company']}] matched {matched} Germany jobs posted since {cutoff}; scanned {scanned} date-filtered postings; returning {len(results)}")
+        logging.getLogger(__name__).info(f"  [{site_config['company']}] matched {matched} {country_name(site_config)} jobs posted since {cutoff}; scanned {scanned} date-filtered postings; returning {len(results)}")
         return results
 
     def normalize_job(self, item: dict[str, Any], site_config: dict[str, Any]) -> dict[str, Any]:
