@@ -21,7 +21,6 @@ from .diehl import DiehlPlatform
 from .smartrecruiters import SmartRecruitersPlatform
 from .emirates import EmiratesPlatform
 from .man import MANPlatform
-from .edge import EdgePlatform
 
 PLATFORMS = {
     "workday": WorkdayPlatform(),
@@ -45,7 +44,6 @@ PLATFORMS = {
     "smartrecruiters": SmartRecruitersPlatform(),
     "emirates": EmiratesPlatform(),
     "man": MANPlatform(),
-    "edge": EdgePlatform(),
 }
 
 
