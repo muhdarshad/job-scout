@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import yaml
 
 from job_countries import country_code, in_country, targets
-from src.webscraper.pipeline import fetch_countries, run_pipeline
+from src.webscraper.pipeline import fetch_countries, run_pipeline, site_targets
 from src.webscraper.platforms import get_platform
 
 
@@ -22,6 +22,11 @@ def test_germany_only_portals_drop_other_countries():
     assert targets('man', ['Austria']) == []
     assert targets('dhl', ['Austria', 'Germany', 'Austria']) == ['Austria', 'Germany']
     assert targets('dhl', None) == ['Germany']
+
+
+def test_fixed_countries_replace_the_selected_countries():
+    assert site_targets('edge', {'fixed_countries': ['United Arab Emirates'], 'countries': ['Germany']}) == ['United Arab Emirates']
+    assert site_targets('edge', {'countries': ['Germany', 'Austria']}) == ['Germany', 'Austria']
 
 
 def test_one_call_per_country_with_one_cap_and_no_duplicates():

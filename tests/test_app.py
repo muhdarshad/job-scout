@@ -382,6 +382,7 @@ def test_career_portal_and_job_board_settings_validate(client):
     assert prefs['job_board_search'] == {'hours_old':8, 'location':'Germany', 'country_indeed':'Germany', 'results_per_page':20, 'pages_per_term':2}
     assert 'Austria' in state['countries'] and state['preference_defaults']['result_cap'] == 100
     assert {site['name'] for site in state['sites'] if site['germany_only']} >= {'MAN Truck & Bus', 'Boeing', 'Siemens AG'}
+    assert {site['name']: site['fixed_countries'] for site in state['sites'] if site['fixed_countries']} == {'EDGE Group': ['United Arab Emirates']}
     board = prefs['job_board_search']
     for change in ({'posted_within_days':0}, {'posted_within_days':31}, {'result_cap':0}, {'result_cap':1001},
                    {'countries':[]}, {'countries':['Atlantis']}, {'job_board_search':{**board, 'hours_old':0}},

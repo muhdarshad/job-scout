@@ -120,7 +120,7 @@ other_sites:
     platform: "edge"
     search_url: "https://careers.edgegroup.ae/search/"  # same inventory as /go/View-All-Jobs/4166222/
     company_industry: "Aerospace & Defense"
-    countries: ["United Arab Emirates"]  # matched against the job page location, e.g. "Abu Dhabi, AE"
+    fixed_countries: ["United Arab Emirates"]  # always searched, whatever countries Settings selects; matched against the job page location, e.g. "Abu Dhabi, AE"
     search_term: ""
     max_results: 100
     posted_within_days: 1

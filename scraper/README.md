@@ -251,8 +251,10 @@ Liebherr uses the public listing ID rather than the different internal JSON-LD I
 
 EDGE Group's listing has title, employing entity and date but no location. Rows are
 filtered by date and title first; only those are opened to read the location
-(e.g. `Abu Dhabi, AE`, checked against the searched country) and description. The listing
-is scanned once per selected country, but each job page is opened only once per run.
+(e.g. `Abu Dhabi, AE`, checked against the searched country) and description. Its
+`fixed_countries: ["United Arab Emirates"]` replaces the countries selected in Settings,
+so it searches the UAE only. With several countries the listing is scanned once per
+country, but each job page is opened only once per run.
 The employing entity (HALCON, SAAB-EDGE, ...) is stored in `job_function`. Scanning stops
 at the first page with no row inside the date window, so a daily run usually needs one
 listing request per country.
