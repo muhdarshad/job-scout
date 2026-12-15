@@ -75,7 +75,7 @@ def client(monkeypatch, pages):
 def test_edge_is_configured_and_registered():
     cfg = config()
     assert get_platform("edge") and cfg["company"] == "EDGE Group"
-    assert cfg["search_url"] == f"{BASE}/search/" and cfg["countries"] == ["Germany", "United Arab Emirates"]
+    assert cfg["search_url"] == f"{BASE}/search/" and cfg["countries"] == ["United Arab Emirates"]
 
 
 def test_listing_date_formats():
@@ -148,7 +148,7 @@ def test_edge_searches_each_country_and_opens_each_job_once(monkeypatch):
         response(page(row("401", "Systems Engineer"), row("402", "Test Engineer"))),
         response(page()),
     ])
-    jobs = fetch_countries(EdgePlatform(), "edge", config(posted_within_days=1), None)
+    jobs = fetch_countries(EdgePlatform(), "edge", config(posted_within_days=1, countries=["Germany", "United Arab Emirates"]), None)
     assert [(j["id"], j["location"]) for j in jobs] == [("402", "Munich, DE"), ("401", "Abu Dhabi, AE")]
     assert session.get.call_count == 6
 
