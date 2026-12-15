@@ -232,7 +232,7 @@ An unknown publication date is excluded when a date window is enabled.
 | KION Group | [Workday KIONGroup](https://kiongroup.wd3.myworkdayjobs.com/en-US/KIONGroup), using the existing adapter | Germany |
 | Etihad Airways | [SmartRecruiters posting API](https://api.smartrecruiters.com/v1/companies/EtihadAirways5/postings) and individual postings | Germany and UAE |
 | Emirates Group | [Public jobs API](https://www.emiratesgroupcareers.com/api/v1/jobs?showAll=true), including descriptions | Germany and UAE |
-| EDGE Group | [SuccessFactors search table](https://careers.edgegroup.ae/search/?sortColumn=referencedate&sortDirection=desc) and job-page metadata | Selected countries, read from each job page |
+| EDGE Group | [SuccessFactors search table](https://careers.edgegroup.ae/search/?sortColumn=referencedate&sortDirection=desc) and job-page metadata | UAE, read from each job page |
 
 No Firecrawl dependency, credentials or copied browser tokens are needed at runtime.
 Title exclusions apply before extra detail requests wherever the listing provides a title.
