@@ -18,7 +18,7 @@ def jobspy_config():
 def catalog():
     config = sites_config()
     return [{'id':f"{group}:{site['company']}", 'name':site['company'], 'platform':site.get('platform', 'workday'),
-             'germany_only':GERMANY_ONLY_PLATFORMS.get(site.get('platform', 'workday')),
+             'germany_only':GERMANY_ONLY_PLATFORMS.get(site.get('platform', 'workday')), 'fixed_countries':site.get('fixed_countries'),
              'max_results':site.get('max_results'), 'posted_within_days':site.get('posted_within_days')}
             for group in ('workday_sites','other_sites') for site in config.get(group, [])]
 

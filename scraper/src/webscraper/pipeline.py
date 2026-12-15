@@ -26,10 +26,15 @@ def filter_titles_before_enrichment(df, excluded_keywords=()):
     return df.loc[keep].reset_index(drop=True)
 
 
+def site_targets(platform_name, site):
+    """A portal's own fixed_countries replace the selected countries."""
+    return targets(platform_name, site.get('fixed_countries') or site.get('countries'))
+
+
 def fetch_countries(platform, platform_name, site, limit):
     """One adapter call per searched country; the result cap covers all countries together."""
     rows, seen = [], set()
-    for country in targets(platform_name, site.get('countries')):
+    for country in site_targets(platform_name, site):
         for row in platform.fetch_jobs({**site, 'country': country}, max_results=None if limit is None else limit - len(rows)):
             key = row.get('job_url') or row.get('id')
             if key not in seen:
@@ -65,7 +70,7 @@ def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, ou
                 # Independent adapter state for every portal worker.
                 platform = type(registered)()
                 limit = max_results_per_site if max_results_per_site is not None else site.get('max_results')
-                if not targets(platform_name, site.get('countries')):
+                if not site_targets(platform_name, site):
                     stat['status'] = 'Skipped'
                     stat['errors'].append(f"Searches Germany only ({GERMANY_ONLY_PLATFORMS[platform_name]}); Germany is not among the selected countries.")
                     display.update(task, 'Skipped: Germany only', 1, 1)
