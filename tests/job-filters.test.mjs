@@ -18,13 +18,15 @@ test('unknown requirements are never treated as zero', () => {
   assert.equal(matchesExperience({experience_min_years:2}, 'unknown'), false);
   assert.equal(matchesExperience({}, ''), true);
 });
-test('only completed successful or partial runs become notification candidates', () => {
+test('only finished complete, partial or stopped runs become notification candidates', () => {
   const runs = [
     {id:4,status:'Running'}, {id:3,status:'Failed',finished:'yes'},
     {id:2,status:'Partial',finished:'yes'}, {id:1,status:'Complete',finished:'yes'}
   ];
   assert.deepEqual(completedRunsAfter(runs,1).map(r=>r.id), [2]);
   assert.deepEqual(completedRunsAfter(runs,2), []);
+  // A stopped run keeps the jobs from sources that finished, so they alert too.
+  assert.deepEqual(completedRunsAfter([{id:5,status:'Stopped',finished:'yes'}, {id:6,status:'Stopped'}],4).map(r=>r.id), [5]);
 });
 test('both rejected categories share the archive, missing timestamps remain honest', () => {
   assert.deepEqual(ARCHIVED_STATUSES, ['Not interested','Not fit']);

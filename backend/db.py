@@ -39,7 +39,8 @@ class Run(Base):
 
 DEFAULTS = {'statuses': ['New', 'Shortlisted', 'Applied', 'Interview', 'Not interested', 'Not fit'],
             'schedule': {'enabled': True, 'interval_minutes': 30, 'include_ls': False},
-            'run_requested': False, 'title_exclusions': DEFAULT_EXCLUDED_KEYWORDS, 'builtin_filters': {}, 'ranking': {}}
+            # stop_requested holds the id of the run to stop (0: none), so a stale request never stops a later run.
+            'run_requested': False, 'stop_requested': 0, 'title_exclusions': DEFAULT_EXCLUDED_KEYWORDS, 'builtin_filters': {}, 'ranking': {}}
 
 def init():
     from .tracking import ArchiveClock, ARCHIVED

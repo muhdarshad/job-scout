@@ -65,3 +65,4 @@
 .source-table input[type=number],.number-field input,.inline-input input,.tier-head input{padding:7px 10px}.source-table input[type=checkbox]{accent-color:#7043f5;width:16px;height:16px}
 .scope-block{border:1px solid #ebe9f4;border-radius:8px;padding:4px 16px 14px;margin:14px 0}.scope-fields{display:flex;flex-wrap:wrap;gap:8px 32px}.country-field{border:0;padding:0;margin:12px 0 0}.country-field legend{font-size:13px;font-weight:600;padding:0}.country-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 12px;margin:8px 0 0}.country-grid label{display:flex;align-items:center;gap:8px;font-size:13px}.country-grid input{accent-color:#7043f5}.source-table .muted-cell{color:#65718a}
 .scope-block .settings-sites{margin-bottom:14px}
+.stop-scrape{color:#a64c2b;border-color:#efc7b5;background:#fff}.stop-scrape:hover{background:#fff2e9}

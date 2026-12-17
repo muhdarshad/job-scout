@@ -1,12 +1,12 @@
 """Boeing's Radancy/TalentBrew Germany job listings."""
 
-import time
 from datetime import datetime
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 from .career import CareerPlatform, candidate, career_session, recent, text
 
 
@@ -55,5 +55,5 @@ class BoeingPlatform(CareerPlatform):
                 next_link = soup.select_one("nav.pagination a.next:not(.disabled)")
                 url = urljoin(site_config["search_url"], next_link["href"]) if next_link and next_link.get("href") else None
                 if url:
-                    time.sleep(REQUEST_DELAY)
+                    pause(REQUEST_DELAY)
         return results

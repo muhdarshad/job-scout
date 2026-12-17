@@ -29,6 +29,17 @@ test('Applications and Discover render jobs with missing company names', async (
       if(page === 'Applications') assert.ok(!html.includes('Customize statuses'));
       if(page === 'Discover') {for(let i=0;i<4;i++) assert.ok(html.includes('Engineer '+i)); assert.match(html,/0–85 ranking/);}
     }
+    const idle = renderToStaticMarkup(React.createElement(App,{initialData:state}));
+    assert.ok(!idle.includes('stop-scrape'));
+    const render = extra => renderToStaticMarkup(React.createElement(App,{initialData:{...state,...extra}}));
+    const runningRun = {id:2,status:'Running',started:'2026-10-27T13:00:00Z',details:{progress:[]}};
+    assert.match(render({runs:[runningRun]}),/Stop scrape/);
+    assert.match(render({runs:[runningRun],stopping:true}),/disabled="" class="stop-scrape"|class="stop-scrape" disabled=""/);
+    assert.match(render({runs:[runningRun],stopping:true}),/Stopping…/);
+    assert.match(render({requested:true}),/Cancel queued scrape/);
+    assert.ok(!render({runs:[runningRun],demo:true}).includes('stop-scrape'));
+    const stoppedRun = {id:3,status:'Stopped',started:'2026-10-27T13:00:00Z',finished:'2026-10-27T13:05:00Z',details:{added:1,total:1,sites:[]}};
+    assert.match(renderToStaticMarkup(React.createElement(App,{initialData:{...state,runs:[stoppedRun]},initialPage:'Sources'})),/Stopped on request/);
     const landing = renderToStaticMarkup(React.createElement(App,{initialData:state}));
     assert.match(landing,/Discover opportunities/);
     assert.match(landing,/Source/);

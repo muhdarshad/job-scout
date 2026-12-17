@@ -3,7 +3,6 @@
 import logging
 import json
 import re
-import time
 from datetime import date, timedelta
 from typing import Any
 
@@ -11,6 +10,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from ..config import HEADERS, REQUEST_DELAY
+from ..cancel import pause
 from ..utils import first_item, strip_html
 from .career import country_name, in_country
 
@@ -90,7 +90,7 @@ class LufthansaPlatform:
             first += len(postings)
             if not total or first > total:
                 break
-            time.sleep(REQUEST_DELAY)
+            pause(REQUEST_DELAY)
 
         logging.getLogger(__name__).info(f"  [{site_config['company']}] matched {matched} {country_name(site_config)} jobs posted since {cutoff}; scanned {scanned} date-filtered postings; returning {len(results)}")
         return results

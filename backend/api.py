@@ -49,7 +49,8 @@ def state():
                 'title_exclusions': keywords, 'preferences':load_preferences(s.get(Setting, 'preferences').data), 'sites':catalog(), 'countries':list(COUNTRIES), 'preference_defaults':preference_defaults(),
                 'ranking':scoring, 'ranking_defaults':default_scoring(), 'score_max':max_total(scoring), 'methodology':methodology_lines(scoring), 'builtin_filters':rules, 'builtin_filter_defaults':default_rules(), 'can_undo':bool(s.get(Setting, 'last_assignment').data),
                 'statuses': s.get(Setting, 'statuses').data, 'schedule': s.get(Setting, 'schedule').data,
-                'requested': s.get(Setting, 'run_requested').data, 'demo': os.getenv('DEMO_MODE') == '1',
+                'requested': s.get(Setting, 'run_requested').data,
+                'stopping': bool(runs) and runs[0].status == 'Running' and s.get(Setting, 'stop_requested').data == runs[0].id, 'demo': os.getenv('DEMO_MODE') == '1',
                 'runs': [{'id': r.id, 'started': r.started, 'finished': r.finished, 'status': r.status, 'details': r.details} for r in runs]}
 
 class JobEdit(BaseModel):
@@ -168,6 +169,22 @@ def scrape():
     with Session.begin() as s:
         s.get(Setting, 'run_requested').data = True
     return {'queued': True}
+
+@app.post('/api/scrape/stop')
+def stop_scrape():
+    """Stop the running scrape at its sources' next checkpoint, and cancel a queued one."""
+    if os.getenv('DEMO_MODE') == '1':
+        raise HTTPException(400, 'Live scraping is disabled in the demo preview.')
+    with Session.begin() as s:
+        running = s.scalar(select(Run).where(Run.status == 'Running').order_by(Run.id.desc()).limit(1))
+        queued = s.get(Setting, 'run_requested')
+        if running is None and not queued.data:
+            raise HTTPException(409, 'No scrape is running or queued.')
+        cancelled = bool(queued.data)
+        queued.data = False
+        if running is not None:
+            s.get(Setting, 'stop_requested').data = running.id
+        return {'stopping': running is not None, 'cancelled_queue': cancelled}
 
 class ExportSelection(BaseModel):
     keys: list[str] = Field(min_length=1, max_length=1000)

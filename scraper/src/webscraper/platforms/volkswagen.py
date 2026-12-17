@@ -1,7 +1,6 @@
 """Volkswagen Group's public SuccessFactors table, sorted by publication date."""
 
 import re
-import time
 from datetime import datetime
 from urllib.parse import urljoin
 
@@ -9,6 +8,7 @@ from bs4 import BeautifulSoup
 
 from .career import CareerPlatform, candidate, career_session, country_code, recent, text
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 
 
 class VolkswagenPlatform(CareerPlatform):
@@ -52,7 +52,7 @@ class VolkswagenPlatform(CareerPlatform):
                 if not fresh:
                     break
                 offset += len(rows)
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 
     def fetch_job_detail(self, job_url, site_config=None, session=None):

@@ -1,9 +1,9 @@
 """Public SmartRecruiters postings API used by Etihad Airways."""
 
-import time
 
 from .career import CareerPlatform, candidate, career_session, in_country, parse_timestamp, recent
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 from ..utils import strip_html
 
 
@@ -34,7 +34,7 @@ class SmartRecruitersPlatform(CareerPlatform):
                 offset += len(rows)
                 if not fresh or offset >= data['totalFound']:
                     break
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 
     def _normalize(self, raw, config):

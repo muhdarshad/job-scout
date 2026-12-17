@@ -3,13 +3,13 @@
 import logging
 import json
 import re
-import time
 from datetime import date, timedelta
 from typing import Any
 
 import requests
 
 from ..config import HEADERS, REQUEST_DELAY
+from ..cancel import pause
 from ..utils import strip_html
 from .career import country_code, country_name, parse_timestamp
 
@@ -51,7 +51,7 @@ class BoschPlatform:
             if page * page_size >= total or (cutoff and page_dates and max(page_dates) < cutoff):
                 break
             page += 1
-            time.sleep(REQUEST_DELAY)
+            pause(REQUEST_DELAY)
 
         return results
 

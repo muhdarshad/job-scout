@@ -7,7 +7,6 @@ instance so each is opened only once per run.
 """
 
 import re
-import time
 from datetime import datetime
 from urllib.parse import urljoin
 
@@ -15,6 +14,7 @@ from bs4 import BeautifulSoup
 
 from .career import CareerPlatform, candidate, career_session, in_country, recent, text
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 
 
 def listing_date(value):
@@ -88,7 +88,7 @@ class EdgePlatform(CareerPlatform):
                 if not fresh or (site_config.get("posted_within_days") is not None and not any_recent):
                     break
                 offset += len(rows)
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 
     def fetch_job_detail(self, job_url, site_config=None, session=None):

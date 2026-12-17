@@ -11,10 +11,14 @@ from .preferences import load_preferences
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scraper'))
+# The same module object the pipeline raises from, imported as src.webscraper.
+from src.webscraper.cancel import ScrapeCancelled  # noqa: E402
 logging.basicConfig(level=logging.INFO)
+# Seconds between database reads while a scrape asks whether it was told to stop.
+STOP_POLL_SECONDS = 2
 
 
-def collect(include_ls, report=None):
+def collect(include_ls, report=None, should_stop=None):
     from src.webscraper.pipeline import run_pipeline
     from job_ranker_v2 import rank_dataframe
     with Session() as s:
@@ -43,7 +47,7 @@ def collect(include_ls, report=None):
         ls_file.write_text(yaml.safe_dump(ls_config), encoding='utf-8')
         frame = run_pipeline(workers=int(os.getenv('SCRAPE_WORKERS', '4')),
             include_ls=include_ls and bool(preferences['job_boards']) and bool(preferences['search_terms']), output_path=csv, progress=False, excluded_keywords=keywords,
-            config_path=config_file, ls_config_path=ls_file, report=report, skill_keywords=preferences['skills'], rules=rules)
+            config_path=config_file, ls_config_path=ls_file, report=report, skill_keywords=preferences['skills'], rules=rules, should_stop=should_stop)
         if report:
             report('Ranking', 'Scoring jobs', None, None)
         ranked = rank_dataframe(csv, directory, skill_keywords=preferences['skills'], rules=rules, scoring=scoring)
@@ -73,21 +77,41 @@ def run_once(collector=collect):
                 active = session.get(Run, run_id)
                 active.details = {'progress':list(progress.values()), 'updated_at':now()}
             last_write[0] = time.monotonic()
+    stop = {'requested': False, 'checked': None}
+    def should_stop():
+        # Once requested, a stop stays requested for the rest of this run.
+        with mutex:
+            if not stop['requested'] and (stop['checked'] is None or time.monotonic() - stop['checked'] >= STOP_POLL_SECONDS):
+                with Session() as session:
+                    stop['requested'] = session.get(Setting, 'stop_requested').data == run_id
+                stop['checked'] = time.monotonic()
+            return stop['requested']
     try:
-        rows, sites = collector(schedule['include_ls'], report=report) if collector is collect else collector(schedule['include_ls'])
+        rows, sites = collector(schedule['include_ls'], report=report, should_stop=should_stop) if collector is collect else collector(schedule['include_ls'])
         failures = [site for site in sites if site.get('status') not in ('Complete', 'Skipped')]
         with Session.begin() as s:
+            # Sources that finished before a stop keep their jobs.
             added = ingest(s, rows)
             run = s.get(Run, run_id)
-            run.status = 'Failed' if sites and len(failures) == len(sites) else 'Partial' if failures else 'Complete'
+            run.status = 'Stopped' if stop['requested'] else 'Failed' if sites and len(failures) == len(sites) else 'Partial' if failures else 'Complete'
             run.details = {'added': added, 'total': len(rows), 'sites': sites, 'progress':list(progress.values())}
             run.finished = now()
+    except ScrapeCancelled:
+        # Raised outside the pipeline's per-source handlers: nothing was collected to keep.
+        with Session.begin() as s:
+            run = s.get(Run, run_id)
+            run.status, run.finished = 'Stopped', now()
+            run.details = {'added': 0, 'total': 0, 'progress':list(progress.values())}
     except Exception as exc:
         logging.exception('Scrape failed')
         with Session.begin() as s:
             run = s.get(Run, run_id)
             run.status, run.finished = 'Failed', now()
             run.details = {'error': f'{type(exc).__name__}: {exc}', 'progress':list(progress.values())}
+    finally:
+        with Session.begin() as s:
+            if s.get(Setting, 'stop_requested').data == run_id:
+                s.get(Setting, 'stop_requested').data = 0
 
 
 def due(schedule, last, requested, current=None):
