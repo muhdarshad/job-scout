@@ -1,10 +1,10 @@
 """N3 Engine Overhaul Services' rexx career portal."""
 
 import re
-import time
 from xml.etree import ElementTree
 
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 from .career import CareerPlatform, candidate, career_session, in_country, recent
 
 
@@ -37,6 +37,6 @@ class N3Platform(CareerPlatform):
                 results.append(self.normalize_job(detail, site_config))
                 if max_results is not None and len(results) >= max_results:
                     break
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 

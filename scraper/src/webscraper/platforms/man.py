@@ -1,7 +1,6 @@
 """MAN's public SuccessFactors job search in German and English."""
 
 import logging
-import time
 from datetime import datetime
 from html import unescape
 from urllib.parse import quote
@@ -12,6 +11,7 @@ from urllib3.util.retry import Retry
 
 from .career import CareerPlatform, candidate, career_session, recent, text
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 
 
 # The portal exposes city labels, not country codes. Fail closed for new labels.
@@ -102,7 +102,7 @@ class MANPlatform(CareerPlatform):
                         not recent(self._publication(r.get('unifiedStandardStart'), locale), site_config) for r in rows
                     ):
                         break
-                    time.sleep(REQUEST_DELAY)
+                    pause(REQUEST_DELAY)
         return results
 
     def fetch_job_detail(self, job_url, site_config):

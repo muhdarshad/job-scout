@@ -1,0 +1,92 @@
+name: Telegram notifications
+# Scrapes and ranks with job-scout's own pipeline and sends new jobs to Telegram, also while your computer is off.
+# Setup: README → "Telegram notifications (GitHub Actions)".
+on:
+  schedule:
+    # Europe/Berlin wall-clock time; GitHub follows the DST changes. Off-peak minutes: runs at :00 are delayed most.
+    - cron: '17 7-18 * * *'   # incremental: hourly 07:17–18:17
+      timezone: Europe/Berlin
+    - cron: '10 19 * * *'     # daily digest
+      timezone: Europe/Berlin
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: incremental = only jobs not sent earlier today; daily = every job found today
+        type: choice
+        options: [incremental, daily]
+        default: incremental
+      dry_run:
+        description: Print the Telegram payloads in the log instead of sending (the log is public)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run at a time, so two runs never send the same job or overwrite each other's state.
+  group: telegram-notifications
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # LinkedIn and Indeed often block GitHub runner IPs; set to 'true' to try them anyway.
+      INCLUDE_JOB_BOARDS: 'false'
+      SCRAPE_WORKERS: '4'
+      STATE_DIR: .telegram-state
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            scraper/requirements.txt
+
+      # The root requirements install the scraper, the vendored JobSpy and the Pydantic models. No database is used.
+      - run: python -m pip install -r requirements.txt
+
+      - name: Choose mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then mode="$INPUT_MODE"
+          elif [ "$SCHEDULE" = '10 19 * * *' ]; then mode=daily
+          else mode=incremental; fi
+          case "$mode" in incremental|daily) ;; *) echo "Unknown mode: $mode"; exit 1 ;; esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+      # Caches are immutable: restore the newest state by prefix, save a new one under a unique key.
+      # No cache (first run, or evicted after 7 days unused) means the first run of the day.
+      - name: Restore sent-jobs state
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.STATE_DIR }}
+          key: tg-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tg-state-
+
+      - name: Scrape, rank and notify
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_SCOUT_SETTINGS: ${{ vars.JOB_SCOUT_SETTINGS }}
+          MODE: ${{ steps.mode.outputs.mode }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python -m automation.scheduled_run --mode "$MODE" --state-dir "$STATE_DIR" $DRY_RUN
+
+      - name: Save sent-jobs state
+        if: success() && !inputs.dry_run
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.STATE_DIR }}
+          key: tg-state-${{ github.run_id }}-${{ github.run_attempt }}

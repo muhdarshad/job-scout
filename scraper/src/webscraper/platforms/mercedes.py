@@ -2,13 +2,13 @@
 
 import logging
 import json
-import time
 import uuid
 import requests
 from datetime import date, timedelta
 from typing import Any
 
 from ..config import MERCEDES_HEADERS, MERCEDES_REQUESTED_FIELDS, REQUEST_DELAY
+from ..cancel import pause
 from ..utils import strip_html, first_item
 
 
@@ -101,7 +101,7 @@ class MercedesPlatform:
 
             if first_item_idx > total or not total:
                 break
-            time.sleep(REQUEST_DELAY)
+            pause(REQUEST_DELAY)
 
         return results
 

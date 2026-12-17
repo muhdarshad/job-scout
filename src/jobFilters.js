@@ -9,7 +9,7 @@ export function matchesExperience(job, value) {
   return value === '5+' ? Number(raw) >= 5 : Number(raw) === Number(value);
 }
 export function completedRunsAfter(runs, previous) {
-  return runs.filter(run => run.finished && ['Complete', 'Partial'].includes(run.status) && run.id > previous)
+  return runs.filter(run => run.finished && ['Complete', 'Partial', 'Stopped'].includes(run.status) && run.id > previous)
     .sort((a, b) => a.id - b.id);
 }
 export function displayTime(value) {

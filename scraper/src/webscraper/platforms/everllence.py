@@ -1,12 +1,12 @@
 """Everllence's SuccessFactors Recruiting Marketing career site."""
 
 import re
-import time
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 from .career import CareerPlatform, candidate, career_session, country_code, recent, text
 
 
@@ -52,6 +52,6 @@ class EverllencePlatform(CareerPlatform):
                 if not fresh:
                     break
                 offset += len(tiles)
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 

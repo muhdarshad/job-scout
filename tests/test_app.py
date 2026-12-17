@@ -282,16 +282,18 @@ def test_collector_uses_saved_preferences(client, monkeypatch):
     from pathlib import Path
     monkeypatch.setattr(pipeline,'run_pipeline',run)
     monkeypatch.setattr(job_ranker_v2,'rank_dataframe',lambda *args,**kwargs:pd.DataFrame())
-    collect(True)
+    stop = lambda: False
+    collect(True, should_stop=stop)
     assert sum(len(captured['sites'].get(group,[])) for group in ('workday_sites','other_sites')) == 1
     assert captured['ls']['search_terms'] == ['Custom search']
     assert captured['ls']['sites'] == ['linkedin']
     assert captured['skill_keywords'] == ['Python'] and captured['include_ls']
+    assert captured['should_stop'] is stop
 
 def test_run_progress_is_visible_before_completion(client, monkeypatch):
     from backend import worker
     snapshots = []
-    def collect(include_ls, report=None):
+    def collect(include_ls, report=None, should_stop=None):
         report('Example','Fetching listings',None,None)
         snapshots.append(client.get('/api/state').json()['runs'][0])
         report('Example','Complete',1,1)
@@ -432,3 +434,88 @@ def test_preferences_saved_before_upgrade_keep_their_values(client):
     assert prefs['job_board_search'] == {'hours_old':8, 'location':'Cologne', 'country_indeed':'Germany', 'results_per_page':15, 'pages_per_term':1}
     assert 'result_caps' not in prefs
     assert load({**legacy, 'result_caps':{'a':40, 'b':None}})['result_cap'] is None
+
+def test_stop_cancels_a_queued_scrape_and_stops_a_running_one(client, monkeypatch):
+    from backend import worker
+    assert client.post('/api/scrape/stop').status_code == 409
+    client.post('/api/scrape')
+    assert client.post('/api/scrape/stop').json() == {'stopping': False, 'cancelled_queue': True}
+    assert not client.get('/api/state').json()['requested']
+    monkeypatch.setattr(worker, 'STOP_POLL_SECONDS', 0)
+    # A stop left over from an earlier run must not stop this one.
+    with db.Session.begin() as s:
+        s.get(db.Setting, 'stop_requested').data = 999
+    seen = []
+    def collect(include_ls, report=None, should_stop=None):
+        seen.append(should_stop())
+        assert client.post('/api/scrape/stop').json() == {'stopping': True, 'cancelled_queue': False}
+        seen.append(client.get('/api/state').json()['stopping'])
+        seen.append(should_stop())
+        # The pipeline returns the sources that finished; the stopped one brought no rows.
+        return [sample()], [{'source_site': 'CS / test', 'status': 'Complete'}, {'source_site': 'CS / other', 'status': 'Stopped'}]
+    monkeypatch.setattr(worker, 'collect', collect)
+    worker.run_once(collect)
+    state = client.get('/api/state').json()
+    assert seen == [False, True, True]
+    assert state['runs'][0]['status'] == 'Stopped' and state['runs'][0]['finished']
+    assert len(state['jobs']) == 1 and not state['stopping']
+    with db.Session() as s:
+        assert s.get(db.Setting, 'stop_requested').data == 0
+
+def test_settings_export_round_trips_into_the_notifier(client):
+    from automation.settings import load_settings
+    from scraper.job_rules import default_rules
+    state = client.get('/api/state').json()
+    ranking = state['ranking']
+    ranking['contract']['fixed_term'] = 0
+    prefs = {**state['preferences'], 'search_terms': ['CFD engineer'], 'countries': ['Germany', 'Austria'],
+             'builtin_filters': {**default_rules(), 'interested_titles': ['cfd']}, 'ranking': ranking}
+    assert client.put('/api/preferences', json=prefs).status_code == 200
+    assert client.put('/api/title-exclusions', json={'keywords': ['Picker']}).status_code == 200
+    exported = client.get('/api/settings/export')
+    assert exported.status_code == 200
+    blob = exported.json()
+    assert blob['format'] == 'job-scout-settings/1' and set(blob['builtin_filters']) == {'interested_titles'} and set(blob['ranking']) == {'contract'}
+    settings, warnings = load_settings(exported.text)
+    assert not warnings
+    with db.Session() as s:
+        from backend.preferences import load_preferences
+        # The notifier resolves exactly what the local worker would use.
+        assert settings == {'preferences': load_preferences(s.get(db.Setting, 'preferences').data), 'rules': db.load_rules(s),
+                            'scoring': db.load_scoring(s), 'keywords': ['Picker']}
+    # Read-only: GET only, and nothing changed.
+    assert client.post('/api/settings/export').status_code == 405
+    assert client.get('/api/settings/export').json() == blob
+
+def test_export_settings_cli_refuses_a_non_postgres_database(capsys):
+    from backend import export_settings
+    assert export_settings.main() == 2
+    captured = capsys.readouterr()
+    assert captured.out == '' and 'docker compose exec -T app python -m backend.export_settings' in captured.err
+
+def test_export_settings_output_is_ascii_and_warns_near_the_variable_limit():
+    import json
+    from backend.export_settings import dumps, size_warning
+    text = dumps({'rule': 'Qualitäts – Prüfstand'})
+    assert text.isascii() and json.loads(text) == {'rule': 'Qualitäts – Prüfstand'}
+    assert size_warning('x' * 1000) is None
+    assert 'close to' in size_warning('x' * 45000) and 'over' in size_warning('x' * 50000)
+
+def test_local_worker_never_sends_telegram_messages(client, monkeypatch):
+    import requests
+    from pathlib import Path
+    from backend import worker
+    root = Path(__file__).resolve().parents[1]
+    # Only the GitHub Action sends: the worker code path does not reference the notifier at all.
+    for path in ('backend/worker.py', 'backend/collection.py', 'Dockerfile', 'compose.yaml'):
+        text = (root / path).read_text(encoding='utf-8')
+        assert 'automation' not in text and 'TELEGRAM' not in text and 'telegram' not in text.lower(), path
+    def forbidden(*args, **kwargs):
+        raise AssertionError('the worker made an HTTP request')
+    monkeypatch.setattr(requests, 'post', forbidden)
+    monkeypatch.setattr(requests.Session, 'request', forbidden)
+    import automation.telegram
+    monkeypatch.setattr(automation.telegram.Telegram, 'call', forbidden)
+    worker.run_once(lambda include_ls: ([sample()], [{'source_site': 'CS / test', 'status': 'Complete'}]))
+    with db.Session() as s:
+        assert s.scalar(select(db.Run).order_by(db.Run.id.desc())).status == 'Complete'

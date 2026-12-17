@@ -25,10 +25,21 @@ test('Applications and Discover render jobs with missing company names', async (
     for (const page of ['Applications','Discover','Sources','Settings']) {
       const html = renderToStaticMarkup(React.createElement(App,{initialData:state,initialPage:page}));
       assert.match(html,/Application Studio/);
-      if(page === 'Settings') {assert.match(html,/Built-in scraper filters/);assert.match(html,/customised/);assert.match(html,/Reset to defaults/);assert.match(html,/Save settings/);assert.match(html,/Customize statuses/);assert.match(html,/Title exclusions/);assert.match(html,/Ranking methodology/);assert.match(html,/NRW = 15/);assert.match(html,/Company career portals \(CS\)/);assert.match(html,/LinkedIn &amp; Indeed \(LS\)/);assert.match(html,/Countries to search/);assert.match(html,/hours<\/span>/);assert.match(html,/at most <strong>85<\/strong>/);assert.match(html,/Posting window/);assert.match(html,/Result cap/);assert.match(html,/placeholder="No limit"/);}
+      if(page === 'Settings') {assert.match(html,/Built-in scraper filters/);assert.match(html,/customised/);assert.match(html,/Reset to defaults/);assert.match(html,/Save settings/);assert.match(html,/Customize statuses/);assert.match(html,/Title exclusions/);assert.match(html,/Ranking methodology/);assert.match(html,/NRW = 15/);assert.match(html,/Company career portals \(CS\)/);assert.match(html,/LinkedIn &amp; Indeed \(LS\)/);assert.match(html,/Countries to search/);assert.match(html,/hours<\/span>/);assert.match(html,/at most <strong>85<\/strong>/);assert.match(html,/Posting window/);assert.match(html,/Result cap/);assert.match(html,/placeholder="No limit"/);assert.match(html,/Copy settings for GitHub Actions/);assert.match(html,/JOB_SCOUT_SETTINGS/);}
       if(page === 'Applications') assert.ok(!html.includes('Customize statuses'));
       if(page === 'Discover') {for(let i=0;i<4;i++) assert.ok(html.includes('Engineer '+i)); assert.match(html,/0–85 ranking/);}
     }
+    const idle = renderToStaticMarkup(React.createElement(App,{initialData:state}));
+    assert.ok(!idle.includes('stop-scrape'));
+    const render = extra => renderToStaticMarkup(React.createElement(App,{initialData:{...state,...extra}}));
+    const runningRun = {id:2,status:'Running',started:'2026-10-27T13:00:00Z',details:{progress:[]}};
+    assert.match(render({runs:[runningRun]}),/Stop scrape/);
+    assert.match(render({runs:[runningRun],stopping:true}),/disabled="" class="stop-scrape"|class="stop-scrape" disabled=""/);
+    assert.match(render({runs:[runningRun],stopping:true}),/Stopping…/);
+    assert.match(render({requested:true}),/Cancel queued scrape/);
+    assert.ok(!render({runs:[runningRun],demo:true}).includes('stop-scrape'));
+    const stoppedRun = {id:3,status:'Stopped',started:'2026-10-27T13:00:00Z',finished:'2026-10-27T13:05:00Z',details:{added:1,total:1,sites:[]}};
+    assert.match(renderToStaticMarkup(React.createElement(App,{initialData:{...state,runs:[stoppedRun]},initialPage:'Sources'})),/Stopped on request/);
     const landing = renderToStaticMarkup(React.createElement(App,{initialData:state}));
     assert.match(landing,/Discover opportunities/);
     assert.match(landing,/Source/);

@@ -1,7 +1,6 @@
 """BMW Group careers scraper."""
 
 import logging
-import time
 from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import urljoin
@@ -10,6 +9,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from ..config import HEADERS, REQUEST_DELAY
+from ..cancel import pause
 from ..utils import strip_html
 from .career import candidate, country_code, country_name
 
@@ -66,7 +66,7 @@ class BMWPlatform:
             logging.getLogger(__name__).info(f"  [{site_config['company']}] fetched {min(row_index, total or row_index)} / {total or '?'}")
             if (total and row_index >= total) or (cutoff and page_dates and max(page_dates) < cutoff):
                 break
-            time.sleep(REQUEST_DELAY)
+            pause(REQUEST_DELAY)
 
         return results
 

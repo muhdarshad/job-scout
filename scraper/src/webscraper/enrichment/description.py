@@ -1,10 +1,10 @@
 """Description enrichment for job postings."""
 
-import time
 from tqdm.auto import tqdm
 import pandas as pd
 
 from ..config import ENRICH_DELAY, WORKDAY_SITES, OTHER_SITES
+from ..cancel import pause
 from ..platforms import get_platform
 
 
@@ -96,7 +96,7 @@ def enrich_descriptions(df: pd.DataFrame, delay: float = ENRICH_DELAY, workday_s
 
         if progress_callback:
             progress_callback(i + 1, total)
-        time.sleep(delay)
+        pause(delay)
 
     return df
 

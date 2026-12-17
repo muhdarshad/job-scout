@@ -2,7 +2,6 @@
 
 import logging
 import re
-import time
 import requests
 from datetime import date, timedelta
 from typing import Any
@@ -11,6 +10,7 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 from ..utils import strip_html, first_item
 
 
@@ -106,7 +106,7 @@ class SiemensEnergyPlatform:
                 break
 
             offset += page_size
-            time.sleep(REQUEST_DELAY)
+            pause(REQUEST_DELAY)
 
         return results
 

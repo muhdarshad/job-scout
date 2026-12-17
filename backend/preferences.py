@@ -221,3 +221,18 @@ class Preferences(BaseModel):
         if not set(values) <= {'linkedin','indeed'}:
             raise ValueError('Unknown job board.')
         return list(dict.fromkeys(values))
+
+class ExclusionsEdit(BaseModel):
+    keywords: list[str] = Field(max_length=200)
+
+    @field_validator('keywords')
+    @classmethod
+    def clean(cls, words):
+        cleaned = []
+        for word in words:
+            word = word.strip()
+            if not 2 <= len(word) <= 80:
+                raise ValueError('Each keyword must contain 2–80 characters.')
+            if word.casefold() not in {item.casefold() for item in cleaned}:
+                cleaned.append(word)
+        return cleaned

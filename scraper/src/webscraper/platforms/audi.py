@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
 
+from ..cancel import checkpoint
 from .career import CareerPlatform, candidate, career_session, in_country, recent
 from ..utils import strip_html
 
@@ -66,6 +67,7 @@ class AudiPlatform(CareerPlatform):
                 if not token:
                     raise ValueError('Unsupported Audi OData continuation')
                 resource = 'JobSet?' + urlparse(next_url).query
+                checkpoint()
                 response = session.get(site_config['api_url'].rstrip('/') + '/' + resource, timeout=30)
                 response.raise_for_status()
                 data = response.json()['d']

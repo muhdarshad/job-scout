@@ -14,3 +14,7 @@ tmp*/
 pytest-of-root/
 scraper/pytest-of-root/
 *.dump
+
+# Telegram notifier: local state and dry-run workbooks hold your job search
+.telegram-state/
+*.xlsx

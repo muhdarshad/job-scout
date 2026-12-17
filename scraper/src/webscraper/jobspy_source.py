@@ -5,6 +5,7 @@ import time
 
 import pandas as pd
 
+from .cancel import checkpoint
 from .config import COLUMNS
 
 
@@ -37,6 +38,7 @@ def fetch_jobspy(config, enrich=True, report=None):
     try:
         for term in terms:
             for page in range(pages):
+                checkpoint()
                 if report:
                     report(completed, total, f'{term}: page {page + 1}')
                 empty = False
