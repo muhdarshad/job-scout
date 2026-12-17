@@ -80,6 +80,27 @@ function RankingSection({data, ranking, setRanking}) {
   </section>;
 }
 
+export function CopyActionsSettings() {
+  const [status, setStatus] = useState('');
+  const copy = async () => {
+    setStatus('Copying…');
+    try {
+      const response = await fetch('/api/settings/export');
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const text = JSON.stringify(await response.json());
+      await navigator.clipboard.writeText(text);
+      const size = new TextEncoder().encode(text).length;
+      setStatus(`Copied ${(size / 1024).toFixed(1)} KB.` + (size > 40 * 1024 ? ' This is close to GitHub’s 48 KB limit for a variable.' : ''));
+    } catch (error) {
+      setStatus('Could not copy the settings: ' + error.message);
+    }
+  };
+  return <section className="settings-section"><h2>Telegram notifications (GitHub Actions)</h2>
+    <p>The scheduled GitHub Action that sends Telegram notifications cannot read this database. Copy your <strong>saved</strong> settings and paste them into the repository Actions variable <code>JOB_SCOUT_SETTINGS</code> (GitHub → Settings → Secrets and variables → Actions → Variables). Save first, and copy again whenever you change these settings.</p>
+    <div className="settings-actions"><button type="button" onClick={copy}>Copy settings for GitHub Actions</button></div>
+    {status && <p role="status">{status}</p>}</section>;
+}
+
 export function Settings({data, busy, save, openStatuses, openExclusions, openSchedule}) {
   const [draft, setDraft] = useState(data.preferences), [terms, setTerms] = useState(data.preferences.search_terms.join('\n')), [skills, setSkills] = useState(data.preferences.skills.join('\n'));
   const defaults = data.builtin_filter_defaults || {}, hasRules = Boolean(data.builtin_filters), hasRanking = Boolean(data.ranking && data.ranking_defaults);
@@ -134,5 +155,5 @@ export function Settings({data, busy, save, openStatuses, openExclusions, openSc
       <label className="check-field"><input type="checkbox" checked={fullTime} onChange={event => setFullTime(event.target.checked)}/>Keep only full-time jobs (or jobs with no stated job type)</label>
       <p>“Title exclusions” above adds plain keywords on top of these rules. Posting windows, result cap, countries and job-board search are under Sources &amp; search scope.</p></section>}
     <button className="primary" disabled={busy}>Save settings</button>
-  </form></div>;
+  </form><CopyActionsSettings/></div>;
 }
