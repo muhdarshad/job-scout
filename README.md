@@ -156,7 +156,7 @@ gh secret set TELEGRAM_BOT_TOKEN
 gh secret set TELEGRAM_CHAT_ID
 ```
 
-Your preferences, rules and ranking weights are stored in the local database, which the Action can't reach. Export them into the repository **Actions variable** `JOB_SCOUT_SETTINGS`. With the app running (`docker compose up -d`), run:
+Your preferences, rules and ranking weights are stored in the local database, which the Action can't reach. Export them into the repository **Actions variable** `JOB_SCOUT_SETTINGS`. Rebuild the app first so the container has the export command (`docker compose up --build -d`), then run:
 
 ```bash
 docker compose exec -T app python -m backend.export_settings | gh variable set JOB_SCOUT_SETTINGS
@@ -164,7 +164,7 @@ docker compose exec -T app python -m backend.export_settings | gh variable set J
 
 Run it again whenever you change Settings. You can also click **Copy settings for GitHub Actions** at the bottom of Settings and paste the result under GitHub → Settings → Secrets and variables → Actions → Variables. Both copy what is *saved*, so save your changes first. The blob is checked with the same validation as the Settings screen. If it is missing or invalid, the Action uses the built-in defaults and writes a warning in the run log. GitHub limits one variable to 48 KB, and the export warns above 40 KB.
 
-The settings are not committed, because this repository is public. Run logs of a public repository are public too, so outside a dry run the notifier logs only counts: no job titles and no settings.
+The settings are not committed, because this repository is public. Run logs of a public repository are public too, so outside a dry run the notifier throws away the scraper's own output and logs only counts and the names of failed portals: no job titles, URLs or settings.
 
 ### 3. Test it
 
@@ -183,6 +183,8 @@ python -m automation.scheduled_run --mode incremental --state-dir .telegram-stat
 ```
 
 ### How state is kept
+
+Jobs are deduplicated per Berlin day, so the first run each morning sends again any job from the day before that is still listed. With the default one-day posting window that includes yesterday's postings.
 
 The Action records what it sent in one CSV per Berlin day and keeps 30 days. The state is stored with `actions/cache`, never committed, so your job search stays private. Each run restores the newest state, then saves a new cache only if the run succeeded. The state is written only after Telegram has accepted every message, so a failed delivery is retried on the next run. GitHub removes caches that haven't been used for 7 days. If the state is lost, the next run counts as the first run of the day and re-sends that day's jobs once.
 

@@ -6,9 +6,10 @@
 
 incremental: jobs not sent earlier on the same Europe/Berlin day. daily: every job found that day.
 State is written only after Telegram accepted every message, so a failed delivery is retried next run.
-GitHub Actions logs are public for a public repository: outside --dry-run only counts are logged.
+GitHub Actions logs are public for a public repository: outside --dry-run the scraper's own output is
+discarded and only counts and failed portal names are logged.
 """
-import argparse, json, os, sys
+import argparse, contextlib, io, json, logging, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from . import state as day_state
@@ -91,6 +92,20 @@ def print_payloads(payloads, out):
         print(json.dumps(shown, ensure_ascii=False, indent=2), file=out)
 
 
+@contextlib.contextmanager
+def scraper_output(dry_run):
+    """The scraper prints job URLs and titles while it works. Actions logs are public, so outside a dry run that
+    output is discarded; in a dry run it goes to stderr so stdout holds only the payloads."""
+    root, silence = logging.getLogger(), logging.NullHandler()
+    if not dry_run:
+        root.addHandler(silence)  # any root handler stops logging's last-resort printing to stderr
+    try:
+        with contextlib.redirect_stdout(sys.stderr if dry_run else io.StringIO()):
+            yield
+    finally:
+        root.removeHandler(silence)
+
+
 def run(mode, state_dir, *, dry_run=False, now=None, env=None, collect=None, telegram=None, out=None, workbook_out=None):
     """One notifier run. Returns the process exit code."""
     env = os.environ if env is None else env
@@ -111,9 +126,13 @@ def run(mode, state_dir, *, dry_run=False, now=None, env=None, collect=None, tel
     sent = day_state.load_day(state_dir, day)
     log(f'{mode} run for Berlin day {day.isoformat()}: {len(sent)} jobs already sent today; LinkedIn/Indeed {"on" if include_ls else "off"}.')
 
-    rows, sites = (collect or default_collect)(settings, include_ls)
+    with scraper_output(dry_run):
+        rows, sites = (collect or default_collect)(settings, include_ls)
     failed = [site for site in sites if site.get('status') not in ('Complete', 'Skipped')]
     log(f'Scraped {len(rows)} ranked jobs from {len(sites)} sources ({len(failed)} failed).')
+    if failed:
+        # Portal names come from the public sites.yaml; their error texts can contain job URLs, so they are not logged.
+        log('Failed sources: ' + ', '.join(sorted(str(site.get('source_site')) for site in failed)))
     if sites and len(failed) == len(sites) and mode == 'incremental':
         # Not a quiet hour: a blocked runner or a network outage. Fail the run instead of reporting "no new jobs".
         log('Every source failed; nothing sent and state left unchanged.')

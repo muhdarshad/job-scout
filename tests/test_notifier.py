@@ -357,3 +357,20 @@ def test_invalid_or_missing_settings_fall_back_to_defaults(raw):
 def test_unknown_mode_is_rejected(tmp_path):
     with pytest.raises(scheduled_run.ConfigError):
         scheduled_run.run('weekly', tmp_path, dry_run=True, env={}, collect=lambda *args: ([], []))
+
+
+def test_scraper_output_never_reaches_the_public_log(tmp_path, monkeypatch, capsys):
+    import logging
+    FakeTelegram(monkeypatch)
+    def collect(settings, include_ls):
+        print('    ! Detail fetch failed for https://jobs.example.com/secret-dream-job')
+        logging.getLogger('scraper.platform').warning('skipping secret-dream-job')
+        return [job('a', title='Secret Dream Job Analyst')], [{'source_site': 'CS / Test', 'status': 'Failed'}, {'source_site': 'CS / B', 'status': 'Complete'}]
+    assert scheduled_run.run('incremental', tmp_path, now=berlin('2026-12-17T08:17'), env=dict(ENV), collect=collect) == 0
+    captured = capsys.readouterr()
+    assert 'secret' not in (captured.out + captured.err).lower()
+    assert 'Failed sources: CS / Test' in captured.err
+    # A dry run shows the scraper output on stderr and keeps stdout for the payloads.
+    out = io.StringIO()
+    assert scheduled_run.run('incremental', tmp_path, now=berlin('2026-12-17T08:17'), env={}, collect=collect, out=out, dry_run=True) == 0
+    assert 'secret-dream-job' in capsys.readouterr().err and out.getvalue().lstrip().startswith('{')
