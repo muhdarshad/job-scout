@@ -1,9 +1,9 @@
 """Honeywell's Oracle Recruiting public API."""
 
-import time
 from urllib.parse import urlparse
 
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 from ..utils import strip_html
 from .career import CareerPlatform, candidate, career_session, country_name, in_country, parse_date, parse_timestamp, recent
 
@@ -44,7 +44,7 @@ class HoneywellPlatform(CareerPlatform):
                 dates = [parse_date(x.get("PostedDate")) for x in listings]
                 if not fresh or offset >= search["TotalJobsCount"] or (site_config.get("posted_within_days") is not None and all(dates) and not any(recent(x.get("PostedDate"), site_config) for x in listings)):
                     break
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 
     @staticmethod

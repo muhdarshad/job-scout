@@ -1,12 +1,12 @@
 """Siemens AG's Avature portal, separate from Siemens Energy."""
 
 import re
-import time
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 from .career import CareerPlatform, candidate, career_session, parse_date, recent, text
 
 
@@ -48,7 +48,7 @@ class SiemensAGPlatform(CareerPlatform):
                 if not fresh:
                     break
                 offset += len(articles)
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 
     def fetch_job_detail(self, job_url, site_config=None, session=None):

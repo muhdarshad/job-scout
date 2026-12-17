@@ -3,7 +3,6 @@
 import logging
 import json
 import re
-import time
 from datetime import date, timedelta
 from html import unescape
 from typing import Any
@@ -13,6 +12,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from ..config import HEADERS, REQUEST_DELAY
+from ..cancel import pause
 from ..utils import strip_html
 
 
@@ -63,7 +63,7 @@ class AltenPlatform:
             logging.getLogger(__name__).info(f"  [{site_config['company']}] fetched {min(offset, total)} / {total}")
             if not total or offset >= total:
                 break
-            time.sleep(REQUEST_DELAY)
+            pause(REQUEST_DELAY)
 
         return results
 

@@ -8,6 +8,8 @@ from job_countries import GERMANY_ONLY_PLATFORMS, targets
 import pandas as pd
 import yaml
 
+from . import cancel
+from .cancel import ScrapeCancelled, checkpoint
 from .config import COLUMNS, load_sites_config
 from .platforms import get_platform
 from .utils import filtering
@@ -35,6 +37,7 @@ def fetch_countries(platform, platform_name, site, limit):
     """One adapter call per searched country; the result cap covers all countries together."""
     rows, seen = [], set()
     for country in site_targets(platform_name, site):
+        checkpoint()
         for row in platform.fetch_jobs({**site, 'country': country}, max_results=None if limit is None else limit - len(rows)):
             key = row.get('job_url') or row.get('id')
             if key not in seen:
@@ -46,11 +49,14 @@ def fetch_countries(platform, platform_name, site, limit):
 
 
 def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, output_path=None,
-                 config_path=None, workers=4, include_ls=False, ls_config_path=None, progress=True, excluded_keywords=(), report=None, skill_keywords=None, rules=None):
+                 config_path=None, workers=4, include_ls=False, ls_config_path=None, progress=True, excluded_keywords=(), report=None, skill_keywords=None, rules=None, should_stop=None):
+    """should_stop: optional callable; once it returns True, every source ends at its next checkpoint
+    with status Stopped and the sources already finished are kept."""
     if workers < 1 or max_results_per_site is not None and max_results_per_site < 1:
         raise ValueError('Workers and result limits must be positive')
     # Title/seniority exclusions apply to adapters and the pre-enrichment filter alike.
     filtering.configure(rules)
+    cancel.configure(should_stop)
     config = load_sites_config(config_path)
     workday, other = config.get('workday_sites', []), config.get('other_sites', [])
     sites = [(s, 'workday') for s in workday] + [(s, s.get('platform')) for s in other]
@@ -63,6 +69,7 @@ def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, ou
             name = f"CS / {site['company']}"
             stat = dict(source_site=name, found=0, after_titles=0, status='Complete', errors=[])
             try:
+                checkpoint()
                 display.update(task, 'Fetching listings')
                 registered = get_platform(platform_name)
                 if registered is None:
@@ -90,6 +97,11 @@ def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, ou
                     df = add_skills_column(df, skill_keywords)
                 display.update(task, f'Complete: {len(df)} jobs', 1, 1)
                 return df, [stat]
+            except ScrapeCancelled:
+                # A stopped portal keeps nothing: its rows may be only partly enriched.
+                stat['status'] = 'Stopped'
+                display.update(task, 'Stopped', 1, 1)
+                return pd.DataFrame(columns=COLUMNS + ['source', 'source_site']), [stat]
             except Exception as exc:
                 stat['status'] = 'Failed'
                 stat['errors'].append(f'{type(exc).__name__}: {exc}')
@@ -110,6 +122,10 @@ def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, ou
                              status='Partial / check logs' if errors else 'Complete', errors=errors if i == 0 else [])
                         for i, name in enumerate(names)]
                 return df, rows
+            except ScrapeCancelled:
+                display.update(task, 'Stopped', 1, 1)
+                return pd.DataFrame(columns=COLUMNS + ['source', 'source_site']), [
+                    dict(source_site=name, found=0, after_titles=0, status='Stopped', errors=[]) for name in names]
             except Exception as exc:
                 display.update(task, 'Failed', 1, 1)
                 return pd.DataFrame(columns=COLUMNS + ['source', 'source_site']), [
@@ -117,15 +133,18 @@ def run_pipeline(max_results_per_site=None, enrich=True, extract_skills=True, ou
                          errors=[f'{type(exc).__name__}: {exc}'] if i == 0 else []) for i, name in enumerate(names)]
 
         # LS starts immediately and has its own worker so portal queues do not delay it.
-        with ThreadPoolExecutor(max_workers=workers) as portals, ThreadPoolExecutor(max_workers=1) as ls:
-            futures = [portals.submit(fetch_site, site, platform, display.add(site['company'])) for site, platform in sites]
-            if include_ls and ls_config.get('enabled', True):
-                futures.append(ls.submit(fetch_ls, display.add('LS / job boards')))
-            # Collect in submission order to make cross-source duplicate precedence stable.
-            for future in futures:
-                frame, counts = future.result()
-                frames.append(frame)
-                stats.extend(counts)
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as portals, ThreadPoolExecutor(max_workers=1) as ls:
+                futures = [portals.submit(fetch_site, site, platform, display.add(site['company'])) for site, platform in sites]
+                if include_ls and ls_config.get('enabled', True):
+                    futures.append(ls.submit(fetch_ls, display.add('LS / job boards')))
+                # Collect in submission order to make cross-source duplicate precedence stable.
+                for future in futures:
+                    frame, counts = future.result()
+                    frames.append(frame)
+                    stats.extend(counts)
+        finally:
+            cancel.configure(None)
 
     df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS + ['source', 'source_site'])
     df.attrs['site_stats'] = stats

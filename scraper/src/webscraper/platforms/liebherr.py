@@ -1,13 +1,13 @@
 """Liebherr job-list API with live country and aerospace facility facets."""
 
 import json
-import time
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
 from .career import CareerPlatform, candidate, career_session, country_name, in_country, recent
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 
 
 class LiebherrPlatform(CareerPlatform):
@@ -48,7 +48,7 @@ class LiebherrPlatform(CareerPlatform):
                         continue
                     url = urljoin(site_config['search_url'], raw['jobDetailPageUrl'])
                     detail = self.fetch_job_detail(url, site_config, session)
-                    time.sleep(REQUEST_DELAY)
+                    pause(REQUEST_DELAY)
                     if not any(in_country(c, site_config) for c in detail.get('_countries', [])) or not recent(detail.get('date_posted'), site_config):
                         continue
                     # JSON-LD's identifier differs from the portal's public job ID.
@@ -59,6 +59,6 @@ class LiebherrPlatform(CareerPlatform):
                 page += 1
                 if not fresh or page * 100 >= data['total']:
                     break
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 

@@ -282,16 +282,18 @@ def test_collector_uses_saved_preferences(client, monkeypatch):
     from pathlib import Path
     monkeypatch.setattr(pipeline,'run_pipeline',run)
     monkeypatch.setattr(job_ranker_v2,'rank_dataframe',lambda *args,**kwargs:pd.DataFrame())
-    collect(True)
+    stop = lambda: False
+    collect(True, should_stop=stop)
     assert sum(len(captured['sites'].get(group,[])) for group in ('workday_sites','other_sites')) == 1
     assert captured['ls']['search_terms'] == ['Custom search']
     assert captured['ls']['sites'] == ['linkedin']
     assert captured['skill_keywords'] == ['Python'] and captured['include_ls']
+    assert captured['should_stop'] is stop
 
 def test_run_progress_is_visible_before_completion(client, monkeypatch):
     from backend import worker
     snapshots = []
-    def collect(include_ls, report=None):
+    def collect(include_ls, report=None, should_stop=None):
         report('Example','Fetching listings',None,None)
         snapshots.append(client.get('/api/state').json()['runs'][0])
         report('Example','Complete',1,1)
@@ -432,3 +434,30 @@ def test_preferences_saved_before_upgrade_keep_their_values(client):
     assert prefs['job_board_search'] == {'hours_old':8, 'location':'Cologne', 'country_indeed':'Germany', 'results_per_page':15, 'pages_per_term':1}
     assert 'result_caps' not in prefs
     assert load({**legacy, 'result_caps':{'a':40, 'b':None}})['result_cap'] is None
+
+def test_stop_cancels_a_queued_scrape_and_stops_a_running_one(client, monkeypatch):
+    from backend import worker
+    assert client.post('/api/scrape/stop').status_code == 409
+    client.post('/api/scrape')
+    assert client.post('/api/scrape/stop').json() == {'stopping': False, 'cancelled_queue': True}
+    assert not client.get('/api/state').json()['requested']
+    monkeypatch.setattr(worker, 'STOP_POLL_SECONDS', 0)
+    # A stop left over from an earlier run must not stop this one.
+    with db.Session.begin() as s:
+        s.get(db.Setting, 'stop_requested').data = 999
+    seen = []
+    def collect(include_ls, report=None, should_stop=None):
+        seen.append(should_stop())
+        assert client.post('/api/scrape/stop').json() == {'stopping': True, 'cancelled_queue': False}
+        seen.append(client.get('/api/state').json()['stopping'])
+        seen.append(should_stop())
+        # The pipeline returns the sources that finished; the stopped one brought no rows.
+        return [sample()], [{'source_site': 'CS / test', 'status': 'Complete'}, {'source_site': 'CS / other', 'status': 'Stopped'}]
+    monkeypatch.setattr(worker, 'collect', collect)
+    worker.run_once(collect)
+    state = client.get('/api/state').json()
+    assert seen == [False, True, True]
+    assert state['runs'][0]['status'] == 'Stopped' and state['runs'][0]['finished']
+    assert len(state['jobs']) == 1 and not state['stopping']
+    with db.Session() as s:
+        assert s.get(db.Setting, 'stop_requested').data == 0

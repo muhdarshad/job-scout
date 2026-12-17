@@ -2,13 +2,13 @@
 
 import logging
 import re
-import time
 import requests
 from datetime import date, timedelta
 from typing import Any
 
 from job_countries import country_name
 from ..config import HEADERS, PAGE_SIZE, REQUEST_DELAY
+from ..cancel import pause
 
 
 class WorkdayPlatform:
@@ -99,7 +99,7 @@ class WorkdayPlatform:
 
             if offset >= total:
                 break
-            time.sleep(REQUEST_DELAY)
+            pause(REQUEST_DELAY)
 
         filtered_total = total if country_is_server_side and date_is_server_side else matched
         logging.getLogger(__name__).info(

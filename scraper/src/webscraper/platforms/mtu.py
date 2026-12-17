@@ -1,11 +1,11 @@
 """MTU's public, complete HTML job inventory and JobPosting details."""
 
-import time
 
 from bs4 import BeautifulSoup
 
 from .career import CareerPlatform, candidate, career_session, german, recent
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 
 
 class MTUPlatform(CareerPlatform):
@@ -28,7 +28,7 @@ class MTUPlatform(CareerPlatform):
                 if not tile.get('data-location', '').endswith('_ger'):
                     continue
                 detail = self.fetch_job_detail(link['href'], site_config, session)
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
                 if not any(german(c) for c in detail.get('_countries', [])) or not recent(detail.get('date_posted'), site_config):
                     continue
                 detail.update(id=job_id, job_url=link['href'], title=title,

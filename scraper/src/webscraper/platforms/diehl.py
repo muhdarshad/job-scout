@@ -1,13 +1,13 @@
 """Diehl Aviation's public HTML search endpoint and job descriptions."""
 
 import re
-import time
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
 from .career import CareerPlatform, candidate, career_session, country_code, recent, text
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 
 
 class DiehlPlatform(CareerPlatform):
@@ -42,7 +42,7 @@ class DiehlPlatform(CareerPlatform):
                 if not fresh or page >= max(pages, default=page):
                     break
                 page += 1
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 
     def fetch_job_detail(self, job_url, site_config):

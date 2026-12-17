@@ -1,10 +1,10 @@
 """DHL's Phenom public job-search API."""
 
 import re
-import time
 from urllib.parse import quote
 
 from ..config import REQUEST_DELAY
+from ..cancel import pause
 from .career import CareerPlatform, candidate, career_session, country_name, in_country, parse_date, recent
 
 
@@ -50,6 +50,6 @@ class DHLPlatform(CareerPlatform):
                 offset += len(listings)
                 if not fresh or offset >= payload["totalHits"] or (site_config.get("posted_within_days") is not None and all(parse_date(x.get("postedDate")) for x in listings) and not any(recent(x.get("postedDate"), site_config) for x in listings)):
                     break
-                time.sleep(REQUEST_DELAY)
+                pause(REQUEST_DELAY)
         return results
 
