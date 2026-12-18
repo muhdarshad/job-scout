@@ -139,7 +139,9 @@ The local worker only scrapes while your computer is on. A scheduled GitHub Acti
 | Incremental | hourly at :17, 07:17–18:17 | jobs not already sent earlier that day |
 | Daily digest | 19:10 | every job found that day, sent or not, ranked together |
 
-Each run sends the ranked Excel workbook, then a message that lists only the *likely interested* jobs: title, company, location, score, posting date and time, and link. Long lists are split across several messages. If an incremental run finds nothing new, you get one short "No new jobs" message instead of an empty workbook. LinkedIn and Indeed are off in the cloud, because they often block GitHub's runner IP addresses. To try them anyway, set `INCLUDE_JOB_BOARDS: 'true'` in the workflow.
+Each run sends one page with every job it found, then a message that lists only the *likely interested* jobs: title, company, location, score, posting date and time, and link. Long lists are split across several messages. If an incremental run finds nothing new, you get one short "No new jobs" message and no file.
+
+The page is a single HTML file made for phones, laid out like the app's Discover view. Likely-interested jobs come first. Each card shows the score and its five parts, the requirements, skills and posting time, and a large **Open job** button; tap **Requirements & description** to read the full text. It uses no JavaScript and loads nothing from the internet, so it works offline: tap the file in Telegram to open it in Telegram's viewer or your browser. It follows your phone's light or dark mode. To get the Excel workbook as well, set `NOTIFY_ATTACHMENTS: 'html,xlsx'` in the workflow, or `xlsx` for the workbook only. LinkedIn and Indeed are off in the cloud, because they often block GitHub's runner IP addresses. To try them anyway, set `INCLUDE_JOB_BOARDS: 'true'` in the workflow.
 
 ### 1. Create the bot and find your chat ID
 
@@ -179,7 +181,7 @@ The **dry_run** option prints the Telegram payloads in the run log instead of se
 
 ```bash
 pip install -r requirements.txt
-python -m automation.scheduled_run --mode incremental --state-dir .telegram-state --dry-run --workbook-out preview.xlsx
+python -m automation.scheduled_run --mode incremental --state-dir .telegram-state --dry-run --save-attachments preview
 ```
 
 ### How state is kept

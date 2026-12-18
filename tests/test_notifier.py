@@ -95,10 +95,12 @@ def test_incremental_sends_only_unsent_jobs_and_daily_sends_the_whole_day(tmp_pa
     assert digest.index('Data Analyst c') < digest.index('Data Analyst a') < digest.index('Data Analyst d')  # ranked by score
     assert sent_ids(tmp_path, day) == ['a', 'b', 'c', 'd']
 
-    import openpyxl
-    sheet = openpyxl.load_workbook(io.BytesIO(bot.calls[0]['files']['document'][1])).active
-    titles = [sheet.cell(row, 2).value for row in range(2, sheet.max_row + 1)]
-    assert titles == ['Data Analyst c', 'Data Analyst a', 'Data Analyst b', 'Data Analyst d']
+    filename, content, mime = bot.calls[0]['files']['document']
+    assert (filename, mime) == ('job-scout_digest_2026-12-17.html', 'text/html')
+    page = content.decode('utf-8')
+    assert page_titles(page) == ['Data Analyst c', 'Data Analyst a', 'Data Analyst b', 'Data Analyst d']
+    # Only "d" was first sent in this digest; "b" came from the state alone and still renders in full.
+    assert page.count('New this run') == 1 and page.index('New this run') > page.index('Data Analyst d')
 
 
 def test_daily_digest_without_jobs_sends_a_status_message(tmp_path, monkeypatch):
@@ -298,14 +300,86 @@ def test_no_likely_interested_jobs_still_sends_the_workbook(tmp_path, monkeypatc
     assert bot.methods() == ['sendDocument', 'sendMessage'] and 'None of the 1 new jobs matched' in bot.texts()[0]
 
 
-def test_workbook_is_formula_safe(tmp_path, monkeypatch):
+def test_workbook_on_request_is_formula_safe(tmp_path, monkeypatch):
     import openpyxl
     bot = FakeTelegram(monkeypatch)
-    notify(tmp_path, 'incremental', berlin('2026-12-17T08:17'), [job('a', title='=HYPERLINK("http://evil.example","Data Analyst")')])
-    filename, content, mime = bot.calls[0]['files']['document']
-    assert filename == 'job-scout_2026-12-17_0817.xlsx' and mime.endswith('spreadsheetml.sheet')
-    cell = openpyxl.load_workbook(io.BytesIO(content)).active['B2']
+    notify(tmp_path, 'incremental', berlin('2026-12-17T08:17'), [job('a', title='=HYPERLINK("http://evil.example","Data Analyst")')],
+           env={**ENV, 'NOTIFY_ATTACHMENTS': 'html, xlsx'})
+    assert bot.methods() == ['sendDocument', 'sendDocument', 'sendMessage']
+    page, workbook = (call['files']['document'] for call in bot.calls[:2])
+    assert page[0] == 'job-scout_2026-12-17_0817.html' and workbook[0] == 'job-scout_2026-12-17_0817.xlsx'
+    assert workbook[2].endswith('spreadsheetml.sheet') and 'in the attached files' in bot.texts()[0]
+    assert bot.calls[0]['data']['caption'] and not bot.calls[1]['data']['caption']  # one caption for the pair
+    cell = openpyxl.load_workbook(io.BytesIO(workbook[1])).active['B2']
     assert cell.data_type == 's' and cell.value.startswith('=HYPERLINK')
+
+
+@pytest.mark.parametrize('value', ['', 'pdf', 'html,csv'])
+def test_unknown_attachment_kind_fails_before_scraping(tmp_path, value):
+    with pytest.raises(scheduled_run.ConfigError, match='NOTIFY_ATTACHMENTS'):
+        scheduled_run.run('incremental', tmp_path, dry_run=True, env={'NOTIFY_ATTACHMENTS': value},
+                          collect=lambda *args: pytest.fail('scraped with a bad setting'))
+
+
+# ---------- the phone page ----------
+
+def page_titles(page):
+    import re
+    return [re.sub(r'<[^>]+>', '', title) for title in re.findall(r'<h3>(.*?)</h3>', page)]
+
+
+def render(rows, mode='incremental', **kwargs):
+    from automation.page import job_page
+    return job_page(mode, berlin('2026-12-17T08:17'), rows, **kwargs).decode('utf-8')
+
+
+def test_page_is_self_contained_and_escapes_scraped_text():
+    import re
+    evil = job('a', title='<script>alert(1)</script> Analyst', company='<img src=x onerror=alert(2)>', location='"Köln"',
+               description='<p>Hello</p><script>alert(3)</script><ul><li>Python &amp; SQL</li></ul>', company_industry='<b>Aero</b>',
+               experience_evidence='<svg onload=alert(4)>', matched_skills=['<i>SQL</i>'])
+    page = render([evil, job('b', job_url='javascript:alert(5)'), job('c', job_url='data:text/html,hi')])
+    lowered = page.lower()
+    # Nothing runs and nothing is fetched: no scripts, external files, event handlers or javascript: links.
+    assert '<script' not in lowered and '<link' not in lowered and '<img' not in lowered and '<svg' not in lowered
+    tags = re.findall(r'<[a-z][^>]*>', lowered)  # real tags only; escaped text has no raw "<"
+    assert {re.match(r'<([a-z0-9]+)', tag)[1] for tag in tags} <= {'html', 'head', 'meta', 'title', 'style', 'body', 'div', 'header', 'p', 'h1', 'h2',
+                                                                  'h3', 'h4', 'nav', 'a', 'span', 'section', 'article', 'b', 'small', 'details',
+                                                                  'summary', 'ul', 'li', 'footer'}
+    assert not any(re.search(r'\s(src|on\w+)=', tag) for tag in tags)
+    assert not re.search(r'href="(?!https?://|#)', lowered)
+    assert "default-src 'none'" in page and 'name="viewport"' in page
+    assert '&lt;script&gt;alert(1)&lt;/script&gt; Analyst' in page and '&lt;img src=x onerror=alert(2)&gt;' in page
+    assert '&quot;Köln&quot;' in page and 'Industry: &lt;b&gt;Aero&lt;/b&gt;' in page
+    # The description is formatted like the app (the same parser), with its scripts dropped.
+    assert '<li>Python &amp; SQL</li>' in page and 'alert(3)' not in page
+    assert page.count('href="https://jobs.example.com/a"') == 2  # title and Open job button
+    assert page.count('Open job') == 1  # b and c have no usable link
+
+
+def test_page_lists_every_job_once_in_two_sections():
+    rows = [dict(job(name, 80 - number), likely_interested=name in 'bd') for number, name in enumerate('abcde')]
+    page = render(rows)
+    assert page_titles(page) == ['Data Analyst b', 'Data Analyst d', 'Data Analyst a', 'Data Analyst c', 'Data Analyst e']
+    assert '5 jobs · 2 likely interested' in page
+    assert '<h2>Likely interested <span>2</span></h2>' in page and '<h2>Other jobs <span>3</span></h2>' in page
+    assert '#2 overall' in page and 'Posted 2026-12-17 08:00' in page and '>80<small>of 80</small>' in page
+
+
+def test_page_renders_jobs_with_missing_fields():
+    page = render([{'title': 'Engineer', 'likely_interested': True}, {}])
+    assert page_titles(page) == ['Engineer', 'Untitled']
+    assert 'Company not stated' in page and 'Industry: Not stated' in page and 'No description available.' in page
+    empty = render([job('a')])
+    assert 'No jobs matched your likely-interested titles.' in empty
+
+
+def test_shortened_descriptions_say_so(tmp_path):
+    row = job('a', description='word ' * 2000)
+    stored = state.record({}, [row], berlin('2026-12-17T08:17'))
+    carried = next(iter(stored.values()))['job']
+    assert carried['description_truncated'] and len(carried['description']) == state.DESCRIPTION_LIMIT
+    assert 'Description shortened' in render([carried]) and 'Description shortened' not in render([job('b')])
 
 
 # ---------- settings ----------
@@ -374,3 +448,19 @@ def test_scraper_output_never_reaches_the_public_log(tmp_path, monkeypatch, caps
     out = io.StringIO()
     assert scheduled_run.run('incremental', tmp_path, now=berlin('2026-12-17T08:17'), env={}, collect=collect, out=out, dry_run=True) == 0
     assert 'secret-dream-job' in capsys.readouterr().err and out.getvalue().lstrip().startswith('{')
+
+
+def test_page_tidies_markdown_and_evidence():
+    page = render([job('a', description='**Your tasks**\n- Build **dashboards**\nMore text', experience_evidence='* 2 years in BI | *Experience** with SQL',
+                       german_evidence='Fluent German')])
+    assert '<h4>Your tasks</h4>' in page and '<li>Build dashboards</li>' in page and '**' not in page
+    assert '<ul><li>2 years in BI</li><li>Experience with SQL</li></ul>' in page and '<p>Fluent German</p>' in page
+
+
+def test_dry_run_can_save_the_page(tmp_path, monkeypatch):
+    FakeTelegram(monkeypatch)
+    collect = lambda settings, include_ls: ([job('a')], [{'source_site': 'CS / Test', 'status': 'Complete'}])
+    assert scheduled_run.run('incremental', tmp_path / 'state', now=berlin('2026-12-17T08:17'), env={}, collect=collect,
+                             out=io.StringIO(), dry_run=True, save_dir=tmp_path / 'preview') == 0
+    saved = tmp_path / 'preview' / 'job-scout_2026-12-17_0817.html'
+    assert 'Data Analyst a' in saved.read_text(encoding='utf-8') and not (tmp_path / 'state').exists()

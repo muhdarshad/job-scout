@@ -18,3 +18,4 @@ scraper/pytest-of-root/
 # Telegram notifier: local state and dry-run workbooks hold your job search
 .telegram-state/
 *.xlsx
+preview/

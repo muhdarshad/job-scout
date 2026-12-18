@@ -35,6 +35,8 @@ jobs:
     env:
       # LinkedIn and Indeed often block GitHub runner IPs; set to 'true' to try them anyway.
       INCLUDE_JOB_BOARDS: 'false'
+      # Attached files: html (a page for phones), xlsx (Excel), or 'html,xlsx' for both.
+      NOTIFY_ATTACHMENTS: html
       SCRAPE_WORKERS: '4'
       STATE_DIR: .telegram-state
     steps:
