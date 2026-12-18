@@ -2,7 +2,9 @@
 
     python -m automation.scheduled_run --mode incremental --state-dir .telegram-state
     python -m automation.scheduled_run --mode daily --state-dir .telegram-state
-    python -m automation.scheduled_run --mode incremental --state-dir /tmp/state --dry-run
+    python -m automation.scheduled_run --mode incremental --state-dir /tmp/state --dry-run --save-attachments preview
+
+NOTIFY_ATTACHMENTS picks the attached files: html (default, a page for phones), xlsx, or html,xlsx.
 
 incremental: jobs not sent earlier on the same Europe/Berlin day. daily: every job found that day.
 State is written only after Telegram accepted every message, so a failed delivery is retried next run.
@@ -17,6 +19,8 @@ from .settings import load_settings
 from .telegram import BERLIN, Telegram, TelegramError, job_messages, posted_label, status_message
 
 TRUE = {'1', 'true', 'yes', 'on'}
+# What each run attaches: a phone-friendly page (default), the Excel workbook, or both ("html,xlsx").
+ATTACHMENTS = {'html': ('text/html', 'the attached page'), 'xlsx': ('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'the attached workbook')}
 WORKBOOK_COLUMNS = ('Rank', 'Title', 'Company', 'Location', 'Score', 'Score max', 'Likely interested', 'Posted (Berlin)', 'Matched skills',
                     'Experience required', 'German required', 'Job type', 'Source', 'Website', 'Job URL', 'First sent (Berlin)', 'Description')
 
@@ -43,6 +47,14 @@ def credentials(env):
     return token, chat_id
 
 
+def attachment_kinds(env):
+    kinds = [kind.strip().lower() for kind in env.get('NOTIFY_ATTACHMENTS', 'html').split(',') if kind.strip()]
+    unknown = sorted(set(kinds) - set(ATTACHMENTS))
+    if not kinds or unknown:
+        raise ConfigError(f'NOTIFY_ATTACHMENTS must list html and/or xlsx, separated by commas (got {env.get("NOTIFY_ATTACHMENTS")!r}).')
+    return list(dict.fromkeys(kinds))
+
+
 def workbook_rows(rows, sent):
     def first_sent(row):
         entry = sent.get(day_state.job_key(row))
@@ -59,26 +71,36 @@ def workbook_rows(rows, sent):
             for rank, row in enumerate(rows, 1)]
 
 
-def build_payloads(mode, now, to_send, sent, note=''):
-    """[('document', filename, bytes, caption) | ('message', html)] in delivery order."""
-    from backend.excel import safe_workbook
+def build_payloads(mode, now, to_send, sent, note='', attachments=('html',)):
+    """[('document', filename, bytes, caption, mime) | ('message', html)] in delivery order."""
     local, day = now.astimezone(BERLIN), day_state.berlin_day(now)
     if not to_send:
         return [('message', status_message(mode, now, note))]
     interested = [row for row in to_send if row.get('likely_interested')]
     if mode == 'incremental':
-        filename, caption = f'job-scout_{local:%Y-%m-%d_%H%M}.xlsx', f'{len(to_send)} new jobs, ranked — {local:%Y-%m-%d %H:%M} (Berlin)'
+        stem, caption = f'job-scout_{local:%Y-%m-%d_%H%M}', f'{len(to_send)} new jobs, ranked — {local:%Y-%m-%d %H:%M} (Berlin)'
     else:
-        filename, caption = f'job-scout_digest_{day.isoformat()}.xlsx', f'Full-day digest: {len(to_send)} jobs found on {day.isoformat()}, ranked'
-    content = safe_workbook(workbook_rows(to_send, sent), WORKBOOK_COLUMNS, sheet_title='Ranked jobs', long_column='Description')
+        stem, caption = f'job-scout_digest_{day.isoformat()}', f'Full-day digest: {len(to_send)} jobs found on {day.isoformat()}, ranked'
     caption += f'. {note}' if note else ''
-    return [('document', filename, content, caption), *(('message', text) for text in job_messages(mode, day, interested, len(to_send)))]
+    documents = []
+    for kind in attachments:
+        if kind == 'html':
+            from .page import job_page
+            new_keys = {day_state.job_key(row) for row in to_send} - set(sent)
+            content = job_page(mode, now, to_send, new_keys, note)
+        else:
+            from backend.excel import safe_workbook
+            content = safe_workbook(workbook_rows(to_send, sent), WORKBOOK_COLUMNS, sheet_title='Ranked jobs', long_column='Description')
+        # Only the first file carries the caption.
+        documents.append(('document', f'{stem}.{kind}', content, caption if not documents else '', ATTACHMENTS[kind][0]))
+    attached = ATTACHMENTS[attachments[0]][1] if len(attachments) == 1 else 'the attached files'
+    return [*documents, *(('message', text) for text in job_messages(mode, day, interested, len(to_send), attached))]
 
 
 def deliver(payloads, telegram):
     for payload in payloads:
         if payload[0] == 'document':
-            telegram.send_document(payload[1], payload[2], payload[3])
+            telegram.send_document(payload[1], payload[2], payload[3], payload[4])
         else:
             telegram.send_message(payload[1])
 
@@ -106,13 +128,14 @@ def scraper_output(dry_run):
         root.removeHandler(silence)
 
 
-def run(mode, state_dir, *, dry_run=False, now=None, env=None, collect=None, telegram=None, out=None, workbook_out=None):
+def run(mode, state_dir, *, dry_run=False, now=None, env=None, collect=None, telegram=None, out=None, save_dir=None):
     """One notifier run. Returns the process exit code."""
     env = os.environ if env is None else env
     out = out or sys.stdout
     now = now or datetime.now(timezone.utc)
     if mode not in ('incremental', 'daily'):
         raise ConfigError(f'Unknown mode: {mode}')
+    attachments = attachment_kinds(env)
     if not dry_run and telegram is None:
         telegram = Telegram(*credentials(env))
     settings, warnings = load_settings(env.get('JOB_SCOUT_SETTINGS'))
@@ -143,15 +166,17 @@ def run(mode, state_dir, *, dry_run=False, now=None, env=None, collect=None, tel
     to_send, new = day_state.select(mode, rows, sent)
     for row in to_send:
         row['likely_interested'] = likely_interested(row.get('title') or '', settings['keywords'], settings['rules'])
-    payloads = build_payloads(mode, now, to_send, sent, note)
+    payloads = build_payloads(mode, now, to_send, sent, note, attachments)
     log(f'Sending {len(to_send)} jobs ({len(new)} new, {sum(bool(row["likely_interested"]) for row in to_send)} likely interested) '
         f'in {len(payloads)} Telegram request(s).')
 
     if dry_run:
         print_payloads(payloads, out)
-        if workbook_out and payloads[0][0] == 'document':
-            Path(workbook_out).write_bytes(payloads[0][2])
-            log(f'Wrote the workbook to {workbook_out}')
+        for payload in payloads:
+            if save_dir and payload[0] == 'document':
+                Path(save_dir).mkdir(parents=True, exist_ok=True)
+                (Path(save_dir) / payload[1]).write_bytes(payload[2])
+                log(f'Saved {Path(save_dir) / payload[1]}')
         log('Dry run: nothing sent, state unchanged.')
         return 0
     try:
@@ -171,7 +196,7 @@ def main(argv=None):
     parser.add_argument('--state-dir', required=True, help='Directory with one sent-YYYY-MM-DD.csv per Europe/Berlin day')
     parser.add_argument('--dry-run', action='store_true', help='Print the Telegram payloads instead of sending them; no token needed, state unchanged')
     parser.add_argument('--settings-file', help='Read the settings blob from this file instead of $JOB_SCOUT_SETTINGS')
-    parser.add_argument('--workbook-out', help='With --dry-run: also save the workbook here')
+    parser.add_argument('--save-attachments', metavar='DIR', help='With --dry-run: also save the attached files in DIR')
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):
@@ -180,7 +205,7 @@ def main(argv=None):
     if args.settings_file:
         env['JOB_SCOUT_SETTINGS'] = Path(args.settings_file).read_text(encoding='utf-8')
     try:
-        return run(args.mode, args.state_dir, dry_run=args.dry_run, env=env, workbook_out=args.workbook_out)
+        return run(args.mode, args.state_dir, dry_run=args.dry_run, env=env, save_dir=args.save_attachments)
     except ConfigError as error:
         log(f'Error: {error}')
         return 2

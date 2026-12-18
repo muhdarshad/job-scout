@@ -10,7 +10,9 @@ KEEP_DAYS = 30
 FILE_PATTERN = re.compile(r'^sent-(\d{4}-\d{2}-\d{2})\.csv$')
 # Stored per job so the evening digest can list jobs that are no longer returned by a later scrape.
 JOB_FIELDS = ('id', 'source', 'source_site', 'title', 'company', 'location', 'date_posted', 'posted_at', 'job_url', 'job_type', 'job_level',
-              'total_score', 'score_max', 'matched_skills', 'experience_required', 'german_required', 'likely_interested', 'description')
+              'company_industry', 'skills', 'total_score', 'score_max', 'skill_score', 'language_score', 'industry_score', 'location_score',
+              'contract_score', 'matched_skills', 'experience_required', 'experience_min_years', 'experience_evidence', 'german_required',
+              'german_evidence', 'likely_interested', 'description')
 DESCRIPTION_LIMIT = 4000  # keeps 30 days of state, cached after every run, small
 TRACKING_PARAMS = re.compile(r'^(utm_.*|gclid|fbclid|mc_cid|mc_eid|trk|trackingid|refid)$', re.IGNORECASE)
 
@@ -62,8 +64,8 @@ def path_for(state_dir, day):
 
 def compact(row):
     job = {field: row.get(field) for field in JOB_FIELDS if row.get(field) is not None}
-    if isinstance(job.get('description'), str):
-        job['description'] = job['description'][:DESCRIPTION_LIMIT]
+    if isinstance(job.get('description'), str) and len(job['description']) > DESCRIPTION_LIMIT:
+        job['description'], job['description_truncated'] = job['description'][:DESCRIPTION_LIMIT], True
     return job
 
 

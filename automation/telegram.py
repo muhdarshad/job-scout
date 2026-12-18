@@ -51,8 +51,7 @@ class Telegram:
     def send_message(self, text):
         return self.call('sendMessage', {'chat_id': self.chat_id, 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': 'true'})
 
-    def send_document(self, filename, content, caption=''):
-        mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    def send_document(self, filename, content, caption='', mime='application/octet-stream'):
         return self.call('sendDocument', {'chat_id': self.chat_id, 'caption': caption[:CAPTION_LIMIT]},
                          files={'document': (filename, content, mime)})
 
@@ -116,14 +115,14 @@ def chunk(header, intro, entries, budget=MESSAGE_BUDGET):
     return ['\n\n'.join([titled(index), *items]) for index, items in enumerate(parts, 1)]
 
 
-def job_messages(mode, day, interested, total):
+def job_messages(mode, day, interested, total, attached='the attached page'):
     """The "likely interested" listing for one run."""
     header = ('New jobs' if mode == 'incremental' else 'Full-day digest') + f' — likely interested — {day.isoformat()}'
     scope = 'new jobs' if mode == 'incremental' else 'jobs found today'
     if not interested:
-        intro = f'None of the {total} {scope} matched your likely-interested titles. All {total} are in the attached workbook.'
+        intro = f'None of the {total} {scope} matched your likely-interested titles. All {total} are in {attached}.'
     else:
-        intro = f'{len(interested)} of {total} {scope} look relevant. The full ranked list is in the attached workbook.'
+        intro = f'{len(interested)} of {total} {scope} look relevant. The full ranked list is in {attached}.'
     return chunk(header, intro, [format_job(number, row) for number, row in enumerate(interested, 1)])
 
 
